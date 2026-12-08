@@ -248,7 +248,7 @@ export function FeedbackDialog({ onClose }: { onClose: () => void }) {
                       size="small"
                       shape="circle"
                       icon={<CloseOutlined aria-hidden />}
-                      aria-label={`Xoá ${image.file.name}`}
+                      aria-label={`Xóa ${image.file.name}`}
                       onClick={() =>
                         setImages((previous) =>
                           previous.filter((_, at) => at !== index),

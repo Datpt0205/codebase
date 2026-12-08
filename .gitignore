@@ -58,6 +58,8 @@ test-results/
 playwright-report/
 blob-report/
 .playwright/
+# Playwright MCP's screenshots and snapshots (.mcp.json --output-dir).
+.playwright-mcp/
 
 # Agent worktrees — throwaway checkouts, never part of the repo.
 .claude/worktrees/

@@ -1,0 +1,14 @@
+# Defect register (QUALITY.md "Defects"). One entry per defect, product or
+# harness; `scripts/qa.py report` lists the open ones and
+# apps/api/tests/unit/test_qa_harness.py checks the shape.
+#
+# Fields: id, title, severity (critical|major|minor), status
+# (open|fixed|wontfix|needs-decision), requirement (what it breaks), found
+# (where, when, by what), repro, expected, actual, artifacts (local evidence
+# paths, never committed), cause (a HYPOTHESIS until proven), regression_test
+# (the test that goes red without the fix, or "none yet"), kind
+# (product|harness).
+#
+# Fictional data only: no customer names, no real mail ids, no secrets.
+
+defects: []

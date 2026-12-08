@@ -163,6 +163,12 @@ jobs:
         run: pnpm run lint
       - name: Typecheck
         run: pnpm run typecheck
+      - name: Unit tests (vitest)
+        # The antd-only guard, the design harness (literals, axe on the shared
+        # pieces, tone marks) and the approvals registry live
+        # here; without this step no job runs them. Browser specs need the
+        # stack and stay out of CI.
+        run: pnpm --filter @dw/web test
       - name: Build web
         run: pnpm --filter @dw/web build
 

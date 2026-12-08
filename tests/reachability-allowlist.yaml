@@ -1,0 +1,141 @@
+# What the reachability tests may find orphaned today, and why.
+#
+# Read by tests/support/reachability.py for every `test_reachability_*`
+# module. Each entry: `what` (the orphan, exactly as the test names it; a glob
+# for a name pattern), `kind` (`gap`: declared and not reachable, owed;
+# `by_design`: deliberately so), `why` (one line), `decided_by` (the owner, a
+# ticket or an ADR) and optionally `until` (the ticket or date that ends it).
+#
+# An entry that explains no orphan any more fails its test: delete it in the
+# change that wires or removes the thing. A new entry needs a reason and a
+# decider (.claude/skills/checking-reachability/SKILL.md).
+
+# --- OpenAPI routes vs the web's calls --------------------------------------
+api_routes_called:
+  # Platform admin: built by tenant-members-and-invitations/01, no screen.
+  - what: GET /api/v1/admin/members
+    kind: gap
+    why: tenant-wide member list built, the admin page lists /directory/members instead
+    decided_by: platform-runtime tenant-members-and-invitations/01 (API only); owner to decide
+  - what: POST /api/v1/admin/invitations
+    kind: gap
+    why: inviting a person before their first sign-in is built, no screen offers it
+    decided_by: platform-runtime tenant-members-and-invitations/01 (API only); owner to decide
+  - what: PUT /api/v1/admin/members/{user_id}/memberships
+    kind: gap
+    why: per-workspace roles of one person in one transaction, no screen calls it
+    decided_by: platform-runtime tenant-members-and-invitations/01 (API only); owner to decide
+  # Runs: the runtime's read side has no page yet.
+  - what: GET /api/v1/runs/{run_id}
+    kind: gap
+    why: client method getRun exists, no page shows a run
+    decided_by: platform runtime (API only)
+  - what: GET /api/v1/runs/{run_id}/timeline
+    kind: gap
+    why: client method getRunTimeline exists, no page shows a run's timeline
+    decided_by: platform runtime (API only)
+  - what: POST /api/v1/runs/threads/{thread_id}/cancel
+    kind: gap
+    why: stopping a run in flight has no button
+    decided_by: platform-runtime cancel_thread over HTTP (API only)
+  - what: GET /api/v1/memory/candidates/{candidate_id}
+    kind: gap
+    why: a held memory candidate opens a memory.review approval, whose page does not read the candidate
+    decided_by: platform runtime (memory review)
+  # Found when the reachability tests came to this repository (2026-12-08).
+  - what: GET /api/v1/me
+    kind: gap
+    why: the web reads the session from its own token and never asks the API who it is
+    decided_by: owner to decide
+  - what: GET /api/v1/platform/tenants/{tenant_id}/offboard
+    kind: gap
+    why: offboarding a tenant has an API and no screen on /platform
+    decided_by: owner to decide
+  - what: POST /api/v1/platform/tenants/{tenant_id}/offboard/finalize
+    kind: gap
+    why: offboarding a tenant has an API and no screen on /platform
+    decided_by: owner to decide
+  - what: GET /api/v1/support/catalog
+    kind: gap
+    why: support access 03 (the web session for a granted operator) is not built
+    decided_by: platform-runtime support-access/03 (not started)
+  - what: GET /api/v1/support/grants
+    kind: gap
+    why: support access 03 (the web session for a granted operator) is not built
+    decided_by: platform-runtime support-access/03 (not started)
+  - what: GET /api/v1/support/my-grants
+    kind: gap
+    why: support access 03 (the web session for a granted operator) is not built
+    decided_by: platform-runtime support-access/03 (not started)
+  - what: POST /api/v1/support/grants
+    kind: gap
+    why: support access 03 (the web session for a granted operator) is not built
+    decided_by: platform-runtime support-access/03 (not started)
+  - what: POST /api/v1/support/grants/{grant_id}/*
+    kind: gap
+    why: a tenant approves, rejects or revokes a support grant through the API only
+    decided_by: platform-runtime support-access/03 (not started)
+  # The Zalo channel: its web card was never built, and the channel goes.
+  - what: "* /api/v1/zalo/*"
+    kind: gap
+    why: the client methods exist and no page links a person's Zalo
+    decided_by: owner, 2026-12-08 (every chat channel removed; Teams later)
+
+# --- web pages vs the links that lead to them --------------------------------
+web_pages_linked: []
+
+# --- settings fields vs their readers ----------------------------------------
+settings_read:
+  - what: ApiSettings.port
+    kind: gap
+    why: the image starts uvicorn with a fixed --port 8000, so the setting changes nothing
+    decided_by: owner to decide
+  - what: ApiSettings.approval_reminder_seconds
+    kind: gap
+    why: declared and validated, no lane sends an approval reminder
+    decided_by: owner to decide
+  - what: ApiSettings.task_connector
+    kind: gap
+    why: checked by the settings' own validator; no composition root reads it
+    decided_by: owner to decide
+  - what: WorkerSettings.ingest_*
+    kind: gap
+    why: the ingest lane's heartbeat, lease and timeout are declared and the lane uses its own constants
+    decided_by: owner to decide
+
+# --- what the production compose forwards vs what reads it -------------------
+compose_env_read:
+  - what: api:FORWARDED_ALLOW_IPS
+    kind: by_design
+    why: read by uvicorn itself (proxy headers from Caddy), not by DW's settings
+    decided_by: ADR 0009 (hosting behind Caddy)
+  - what: api:DW_AGENT_RO_DATABASE_URL
+    kind: gap
+    why: forwarded to the API, and no API code connects as dw_agent_ro
+    decided_by: owner to decide
+  - what: api:TELEGRAM_BOT_TOKEN
+    kind: gap
+    why: no Telegram channel exists; the variable is left from an earlier one
+    decided_by: owner, 2026-12-08 (every chat channel removed; Teams later)
+
+# --- scopes code asks for vs scopes the migrated roles hold -------------------
+scopes_held:
+  - what: runs.cancel
+    kind: gap
+    why: POST /runs/threads/{id}/cancel requires it and no role or permission set holds it
+    decided_by: owner to decide (grant it or delete the route)
+  - what: knowledge.publish_global
+    kind: gap
+    why: publishing knowledge to every tenant requires it and no role or permission set holds it
+    decided_by: owner to decide
+  - what: support.grant
+    kind: gap
+    why: a tenant grants support access with it and no role holds it, so no tenant can grant support
+    decided_by: owner to decide (platform-runtime support-access)
+
+# --- scopes the migrated roles hold vs scopes code names ----------------------
+scopes_checked:
+  - what: platform.admin
+    kind: gap
+    why: platform_admin holds it as a break-glass scope and no code checks it, so it guards nothing
+    decided_by: owner to decide
