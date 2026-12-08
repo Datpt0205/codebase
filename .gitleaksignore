@@ -17,3 +17,9 @@
 # so the same rule matched the comment. Rewritten so the phrase is described,
 # not quoted; this fingerprint covers the one commit that carries the quote.
 8c46c65566ee25b330580a9f1b0476b7e7e4cbee:.gitleaksignore:generic-api-key:11
+
+# apps/worker/tests/unit/test_zalo_poll_consumer.py, as committed in dfa0f399:
+# `tok-123456789` and `sec-987654321`, invented values a test passed to check
+# the settings never print them. Read by hand; the file was removed with the
+# Zalo channel, and this fingerprint covers the commit that still carries it.
+dfa0f399fa358671928216004984c62b9e1c187b:apps/worker/tests/unit/test_zalo_poll_consumer.py:generic-api-key:58
