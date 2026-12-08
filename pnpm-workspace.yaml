@@ -15,7 +15,7 @@ allowBuilds:
 # to @redocly/openapi-core, breaking `make generate-contracts`.
 overrides:
   "js-yaml@>=4.0.0 <4.3.2": ">=4.3.2 <5"
-  "sharp@<0.35.4": ">=0.35.4 <0.36"
+  "sharp@<0.35.5": ">=0.35.5 <0.36"
   "postcss@<8.5.23": ">=8.5.23 <9"
   # CVE-2026-67213, reached through postcss. Overriding nanoid rather than
   # raising the postcss floor to 8.5.26 covers every path to it, not just the
@@ -24,6 +24,17 @@ overrides:
   "brace-expansion@<1.1.21": "^1.1.21"
   "brace-expansion@>=2.0.0 <2.1.7": "^2.1.7"
   "brace-expansion@>=4.0.0 <5.0.12": "^5.0.12"
+  # GHSA-ghv9-86vm-4v8m (critical), reached through every tool that spawns.
+  "cross-spawn@>=7.0.0 <7.1.0": ">=7.1.0 <8"
+  # GHSA-68fv-2mgg-jv7q, reached through postcss and @tailwindcss/node; also
+  # what trivy finds in the dw-web image.
+  "source-map-js@>=1.0.0 <1.2.2": "^1.2.2"
+  # GHSA-587h-7wmj-h5pm (launch-editor on Windows), dev-only through vitest
+  # and @vitejs/plugin-react.
+  "vite@>=8.2.0 <8.2.4": ">=8.2.4 <8.3"
+  # Four undici advisories (DoS, cache poisoning, TLS validation), dev-only
+  # through jsdom.
+  "undici@>=8.0.0 <8.12.2": ">=8.12.2 <8.13"
 
 # GHSA-vfj7-8cjw-p6xm (braces <=3.0.3, stack exhaustion on deeply nested
 # patterns) has no fixed release: 3.0.3 is the newest braces on the registry
