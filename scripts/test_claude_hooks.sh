@@ -101,6 +101,29 @@ for tool in Bash PowerShell; do
   done
 done
 
+# The public-repo guard: invariants pass, the deny-list scan of
+# the index fails, and the commit is blocked. A `uv` that fails only for that
+# script stands in for a staged file holding customer data.
+mkdir -p "$work/bin-guard"
+printf '#!/usr/bin/env bash\ncase "$*" in *check_public_repo.py*) echo "x.txt:1: deny-list line 1"; exit 1;; esac\nexit 0\n' \
+  > "$work/bin-guard/uv"
+chmod +x "$work/bin-guard/uv"
+printf '{"tool_name":"Bash","tool_input":{"command":"git commit -m x"}}' \
+  | CLAUDE_PROJECT_DIR="$work/gate" PATH="$work/bin-guard:$PATH" bash "$hooks/pre-commit-gate.sh" \
+    >/dev/null 2>"$work/guard.err"
+check "a staged file on the deny-list blocks the commit" 2 $?
+check "...and says where" yes "$(grep -qF 'x.txt:1: deny-list line 1' "$work/guard.err" && echo yes || echo no)"
+
+# No deny-list on this machine: the guard passes with a banner on stderr, which a
+# passing hook shows nobody. The gate repeats it as a system message to the person.
+printf '#!/usr/bin/env bash\ncase "$*" in *check_public_repo.py*) echo "*** PUBLIC-REPO GUARD SKIPPED: x ***" >&2;; esac\nexit 0\n' \
+  > "$work/bin-guard/uv"
+skip_out=$(printf '{"tool_name":"Bash","tool_input":{"command":"git commit -m x"}}' \
+  | CLAUDE_PROJECT_DIR="$work/gate" PATH="$work/bin-guard:$PATH" bash "$hooks/pre-commit-gate.sh" 2>/dev/null)
+check "a skipped guard lets the commit through" 0 $?
+check "...and tells the person it was skipped" yes \
+  "$(printf '%s' "$skip_out" | grep -qF '"systemMessage": "Public-repo guard SKIPPED' && echo yes || echo no)"
+
 # A payload the hook cannot parse (here: the string never closes) is gated on its
 # raw text, never let through because no command could be read from it.
 unreadable=$(printf '{"tool_name":"Bash","tool_input":{"command":"git commit -m x' \
@@ -112,10 +135,20 @@ check "an unreadable payload naming a commit is gated" 2 "$unreadable"
 # reaches a hook registered for Bash alone.
 matcher=$(awk '/"matcher"/ { m = $0 } /pre-commit-gate\.sh/ { print m; exit }' "$repo/.claude/settings.json" \
   | sed -E 's/.*"matcher"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/')
-for tool in Bash PowerShell; do
+for tool in Bash PowerShell mcp__context-mode__ctx_execute mcp__context-mode__ctx_execute_file   mcp__context-mode__ctx_batch_execute; do
   printf '%s' "$tool" | grep -qxE "$matcher"
   check "settings.json registers the gate for $tool (matcher '$matcher')" 0 $?
 done
+
+# context-mode (.mcp.json) runs shell code in its own sandbox tools: their input
+# has no `command`, so the gate reads the whole payload, and a commit there is
+# gated like one typed into Bash.
+mcp_commit=$(printf '{"tool_name":"mcp__context-mode__ctx_execute","tool_input":{"language":"shell","code":"git add -A && git commit -m x"}}'   | CLAUDE_PROJECT_DIR="$work/gate" PATH="$work/bin:$PATH" bash "$hooks/pre-commit-gate.sh" >/dev/null 2>&1
+  echo $?)
+check "a commit inside context-mode's ctx_execute is gated" 2 "$mcp_commit"
+mcp_other=$(printf '{"tool_name":"mcp__context-mode__ctx_execute","tool_input":{"language":"shell","code":"git status"}}'   | CLAUDE_PROJECT_DIR="$work/gate" PATH="$work/bin:$PATH" bash "$hooks/pre-commit-gate.sh" >/dev/null 2>&1
+  echo $?)
+check "...and anything else there passes" 0 "$mcp_other"
 
 # A gate switch committed by accident would switch the gate off in every clone.
 for path in .claude/no-commit-gate .claude/no-stop-gate .claude/.session-head.abc123; do
@@ -196,6 +229,14 @@ check "one whose session is still stopping turns is kept" yes "$([ -f "$s/.claud
 # A session id is reduced to [A-Za-z0-9_-] before it names a file.
 start 'ab/../cd' startup
 check "a session id with path characters names one plain file" yes "$([ -f "$s/.claude/.session-head.abcd" ] && echo yes || echo no)"
+
+# A session that began on a clean tree: its baseline lists no file.
+s="$work/clean"
+new_repo "$s"
+start D startup
+printf 'n\n' > "$s/n.txt"
+check "a clean start, then a new file: asked" 2 "$(stop D)"
+check "...without a shell error in the message" no "$(said "integer expected")"
 
 echo "hooks: $passed passed, $failed failed"
 [ "$failed" -eq 0 ]

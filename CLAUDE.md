@@ -131,6 +131,13 @@ of shadcn/ui; the measurements behind it are in `.claude/plans/web-ui.md`.
   (its v6 line was still beta on 2026-09-27).
 - **Tailwind is for layout only** (flex, grid, spacing). Colour, type and
   radius come from the antd theme.
+- **UI work starts from `DESIGN.md`** (who the screens are for, the
+  direction, what is decided, proposed or owed) and the project skill
+  `product-design-engineering` (`.claude/skills/`), which routes to the
+  checks and to the pinned upstream design skills (`skills-lock.json`).
+  Reuse the theme and `@dw/ui` first, look at the rendered page for any
+  visual change, and run the checks it lists. A backend-only task loads
+  none of it.
 - **One owner of the tokens:** the antd theme (`ConfigProvider`, `vi_VN`
   locale) in `@dw/ui`, emitted as CSS variables. Tailwind's colours map to
   those variables and are never defined a second time.
@@ -222,11 +229,12 @@ kind of change nobody makes and everybody works around.
   inbound event starts runs no request ever touched. The limit comes from the
   plan through `RunAllowancePort`, which the runtime declares and the platform
   satisfies, so neither package reads the other's table.
-- Channels are reached through a port, never a provider's client. `ChatSenderPort`
-  is the narrow intersection every channel can satisfy; code needing one
-  provider's own features takes that provider's client and says so in its type.
-  A provider adapter that does not fit gets an anti-corruption layer, not a
-  widened port.
+- Channels are reached through a port, never a provider's client: the narrow
+  intersection every channel can satisfy (none exists since the Zalo channel
+  was removed, 2026-12-08; the next chat channel, Teams, declares it). Code
+  needing one provider's own features takes that provider's client and says so
+  in its type. A provider adapter that does not fit gets an anti-corruption
+  layer, not a widened port.
 - Approval pauses and resumes a durable, checkpointed run. An approval with no
   run announces its decision instead: `ApproveAndResumeService.decide` writes one
   outbox event `<approval_type>.decided` in the decision's transaction, and the
@@ -297,6 +305,18 @@ eval smoke. CI runs config/contract validation, Python lint/typecheck, frontend
 lint/typecheck/build, unit tests, architecture tests, integration tests,
 security/dependency scan, eval smoke, container build and a compose smoke test.
 
+Quality is shown, not asserted (`QUALITY.md`): `make qa-<lane>`
+(`scripts/qa.py`) runs these suites by lane, records PASS, FAIL, BLOCKED or
+NOT_RUN with evidence in `build/qa/<run-id>/`, and exits 3 (UNKNOWN, never
+PASS) when a mandatory suite did not run. The workflow is the
+`quality-engineering` skill; tests may be healed, never weakened
+(`.claude/rules/quality-engineering.md`).
+
+A public repository holds no customer data: `scripts/check_public_repo.py`
+scans what is staged against a deny-list kept outside the checkout
+(`DW_PUBLIC_REPO_DENYLIST`), from pre-commit and from the commit gate. Without
+a deny-list on the machine it skips and says so.
+
 ## Work style
 
 1. Inspect before changing.
@@ -322,6 +342,10 @@ security/dependency scan, eval smoke, container build and a compose smoke test.
    textbook checklist. It answers to the same "senior engineer" test as
    everything else here: appropriately factored, not over-abstracted for
    what the task actually asked.
+10. A feature is finished when the role it is for can use it on its screen
+    against the deployed profile's real sources, and the reachability tests
+    pass (`tests/reachability-allowlist.yaml` names every orphan, its reason
+    and its decider). `checking-reachability` is the skill.
 
 ## Agent skills
 
@@ -336,6 +360,31 @@ there. `claude plugin list` says which: "✔ enabled" is installed, "✘ failed 
 load" is enabled but not installed, and then `/ask-matt`, `/implement` and the
 plugin's `code-review` do not exist while the repository's own hooks and skills
 still run.
+
+### context-mode (MCP)
+
+`.mcp.json` registers context-mode, pinned (`context-mode@1.0.169`, Node 22.5+),
+and `.claude/settings.json` enables it for every clone. MCP only: its plugin's
+hooks are not installed, because they route shell commands into its own
+sandbox and around `pre-commit-gate.sh`. Its tools that run code
+(`ctx_execute`, `ctx_execute_file`, `ctx_batch_execute`) are in the gate's
+matcher, so a commit made there is gated too (`scripts/test_claude_hooks.sh`).
+Use it where a tool's output would be large: a test or CI log, a long
+document, a sweep over many files, summarised in its sandbox so only the
+answer enters the context. It saves context, not judgement. `ctx_insight` and
+`ctx_upgrade` reach the internet; neither belongs on a customer's on-premises
+host. Its first start through `npx` can pass Claude Code's default 30 s
+connect timeout, so `.claude/settings.json` sets `MCP_TIMEOUT` to 90 s.
+
+### Playwright (MCP)
+
+`.mcp.json` registers `@playwright/mcp@0.0.83` (pinned) so a session opens the
+rendered page itself: a snapshot, a screenshot, a click through a persona's
+flow, the look `ui-quality.md` says no diff review can give. It runs headless
+and `--isolated` (no profile kept between sessions), and `--allowed-origins`
+holds it to the local stacks: it browses this product, not the internet.
+Screenshots land in `.playwright-mcp/`, which git ignores. It does not replace
+`apps/web/e2e`: a check worth keeping is written there as a spec.
 
 ### Issue tracker
 
@@ -361,6 +410,7 @@ repo is settled. See `docs/agents/domain.md`.
   `reviewing-feature-security` and the scoped mutation check; the pre-commit
   gate still asks its questions.
 - `/code-review`'s Standards axis reads this file and `.claude/rules/`
-  (`code-quality.md`, `failure-modes.md`). The plugin's skill is
+  (`code-quality.md`, `failure-modes.md`, `ui-quality.md`,
+  `quality-engineering.md`). The plugin's skill is
   `mattpocock-skills:code-review`, not Claude Code's built-in `/code-review`.
 - A slice is finished when its area file in `.claude/plans/` says so.

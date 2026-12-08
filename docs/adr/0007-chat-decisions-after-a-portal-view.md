@@ -1,5 +1,6 @@
 ---
-status: Accepted
+status: Withdrawn
+withdrawn: 2026-12-08
 date: 2026-10-07
 source:
     - ../../packages/python/dw_agent_runtime/src/dw_agent_runtime/approval_flow.py # decide(channel=, admission=)
@@ -10,6 +11,12 @@ source:
     - ../../db/migrations/versions/e399be8c0a2d_platform_approval_view_receipts_and_.py
     - ../../apps/web/app/approvals/[id]/page.tsx # "Lấy mã"
 ---
+
+> **Withdrawn.** 2026-12-08, the owner: the platform carries no chat channel;
+> Zalo was removed, and Teams is the next one when it is built.
+> Approvals are decided on the web only. The view receipt, the single-use code
+> and `decide(channel=, admission=)` went with the channel (migration
+> `317c07929725`); kept as the record.
 
 # 0007. An approval may be decided in a chat, but only after viewing the current version on the portal, with a single-use code
 

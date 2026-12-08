@@ -26,7 +26,7 @@ names that product's own settings.
   and `dw-proxy` (internal: Caddy, web, api, Keycloak), so it reaches no
   Postgres, Qdrant or Valkey.
 - **Every public URL is derived** from the hostnames: the issuer, CORS origin,
-  `DW_API_PUBLIC_BASE_URL`, `DW_PUBLIC_WEB_URL`, `KC_HOSTNAME`, and the web's
+  `DW_PUBLIC_WEB_URL`, `KC_HOSTNAME`, and the web's
   `NEXT_PUBLIC_*` build args (a new hostname is a rebuild, not a restart).
 - **One trusted proxy address.** `dw-proxy` has a fixed subnet and Caddy a fixed
   address outside the dynamic range; uvicorn (`FORWARDED_ALLOW_IPS`) and
@@ -42,10 +42,10 @@ names that product's own settings.
   `nosniff`, `Referrer-Policy`, `X-Frame-Options: DENY` on web and API (not on
   the auth host: keycloak-js frames its login-status page); `Server`, `Via`,
   `X-Powered-By` removed. No CSP yet: it needs measuring against Next.js and
-  antd first. Caddy writes no access log, so the Zalo webhook's secret header
-  is never recorded.
+  antd first. Caddy writes no access log.
 - **`ApiSettings.validate_for_profile`, when `is_deployed`:** the OIDC issuer,
-  every CORS origin and `DW_API_PUBLIC_BASE_URL` must start with `https://`.
+  every CORS origin must start with `https://` (`DW_API_PUBLIC_BASE_URL`,
+  read only by the Zalo webhook script, left with it on 2026-12-08).
   The gate is `is_deployed`, never `profile == "production"`.
 - **The realm takes the portal URL from env:** `dw-web`'s redirect URIs, web
   origin and post-logout URIs are `${DW_PUBLIC_WEB_URL:http://localhost:3000}`
@@ -74,7 +74,5 @@ infra/compose/docker-compose.prod.yml -f infra/compose/docker-compose.host.yml
 ## Consequences
 
 - Changing a domain is rebuilding the web image.
-- The chat webhook (ADR 0008) is usable only behind this overlay; a CDN in front
-  must let Zalo's "Java" user agent through.
 - The overlay was measured in the first product's stack (same base compose
   services); this repository verifies it with `docker compose config` only.

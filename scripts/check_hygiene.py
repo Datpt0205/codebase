@@ -25,7 +25,13 @@ SELF = "scripts/check_hygiene.py"
 # Vendored upstream source. These rules are about what THIS team writes; holding
 # a third-party tree to them would mean rewriting it on every re-vendor, and the
 # rewrite is what makes the next upgrade a merge conflict.
-VENDORED = ("vendor/",)
+VENDORED = (
+    "vendor/",
+    # Skills vendored by the skills CLI, pinned in skills-lock.json; pre-commit
+    # leaves them alone too (.pre-commit-config.yaml).
+    ".claude/skills/frontend-design/",
+    ".claude/skills/vercel-react-best-practices/",
+)
 
 
 # A quoted span inside a comment is evidence, not prose: the rule is that

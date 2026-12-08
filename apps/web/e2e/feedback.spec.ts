@@ -110,7 +110,7 @@ test("US5: the dialog asks four things, takes a pasted screenshot, and sends", a
   await pasteImage(page);
   await expect(dialog.getByRole("img", { name: "pasted.png" })).toBeVisible();
   // A preview can be removed before sending.
-  await dialog.getByRole("button", { name: "Xoá pasted.png" }).click();
+  await dialog.getByRole("button", { name: "Xóa pasted.png" }).click();
   await expect(dialog.getByRole("img", { name: "pasted.png" })).toHaveCount(0);
   await pasteImage(page);
 

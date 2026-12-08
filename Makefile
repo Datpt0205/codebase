@@ -153,3 +153,38 @@ release-manifest-check: ## Verify the committed manifest matches the repo
 # ----------------------------------------------------------------------- ci --
 ci: lint typecheck test-unit test-architecture test-contract test-hooks eval-smoke release-manifest-check ## Local CI gate
 	@echo ">> local CI gate passed"
+
+# ----------------------------------------------------------------------- qa --
+# scripts/qa.py runs the suites above by lane and keeps the evidence in
+# build/qa/<run-id>/ (QUALITY.md, the quality-engineering skill). Exit 0 PASS,
+# 1 a mandatory suite FAILED, 3 UNKNOWN (a mandatory suite BLOCKED or NOT_RUN).
+# full and release take long: run them on a server, not a laptop.
+.PHONY: qa-smoke qa-pr qa-slice qa-full qa-ui qa-api qa-db qa-security qa-ai qa-performance qa-release qa-report qa-list
+QA := uv run python scripts/qa.py
+
+qa-smoke: ## QA: harness, invariants, architecture, migration chain, platform evals, design checks
+	$(QA) smoke
+qa-pr: ## QA: suites chosen from the diff against QA_BASE (default origin/main)
+	$(QA) pr $(if $(QA_BASE),--base $(QA_BASE),)
+qa-slice: ## QA: the vertical slice (critical tests, evals, DB, API fuzz, a11y, static security; needs postgres, API, web)
+	$(QA) slice
+qa-full: ## QA: everything CI runs plus DB invariants and integration (a server)
+	$(QA) full
+qa-ui: ## QA: web unit, typecheck, lint, axe and platform pages in a browser (needs the stack)
+	$(QA) ui
+qa-api: ## QA: OpenAPI snapshot, contract tests, Schemathesis GET fuzz (needs a dev-auth API)
+	$(QA) api
+qa-db: ## QA: migration chain, invariants, RLS/grants/visibility on a fresh test database
+	$(QA) db
+qa-security: ## QA: gitleaks, bandit, pip-audit, pnpm audit, semgrep (advisory)
+	$(QA) security
+qa-ai: ## QA: every eval dataset (deterministic replay)
+	$(QA) ai
+qa-performance: ## QA: k6 on QA_PERF_TARGET, an isolated stack (opt-in QA_PERF=1)
+	$(QA) performance
+qa-release: ## QA: the release lane; GO only if every mandatory suite passes
+	$(QA) release
+qa-report: ## QA: latest run per lane and the open defects -> build/qa/report.md
+	$(QA) report
+qa-list: ## QA: every lane and its suites
+	$(QA) --list

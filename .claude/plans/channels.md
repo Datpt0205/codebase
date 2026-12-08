@@ -1,5 +1,10 @@
 # Chat channels (Zalo first)
 
+> **Removed 2026-12-08** (the owner: Zalo goes, and every other channel with
+> it; Teams comes next, when it is built). Migration `317c07929725` drops what
+> the slices below created; ADRs 0005, 0006, 0007 and 0008 are withdrawn.
+> What follows is the record of what was built and why.
+
 A two-way chat channel for staff: link a chat, receive notifications in it,
 send a few commands, decide an approval after viewing it on the portal. Built
 in the first product (Elmich supply chain, `feat/elmich-a-d-s1`) and

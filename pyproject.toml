@@ -46,6 +46,14 @@ dev = [
     "pre-commit>=4.0,<5",
     "asgi-lifespan>=2.1,<3",
     "types-pyyaml>=6.0,<7",
+    # The public-repo guard (scripts/check_public_repo.py) reads a tracked PDF
+    # through pypdf and an Office file as a zip; its tests build both with
+    # reportlab and openpyxl. Without pypdf every tracked PDF is a finding.
+    "pypdf>=6,<7",
+    "reportlab>=5,<6",
+    "openpyxl>=3.1,<4",
+    "types-openpyxl>=3.1.5,<4",
+    "types-reportlab>=5,<6",
     "pytest-cov>=6.0,<8",
     # Windows ships no IANA tz database, so `zoneinfo.ZoneInfo("UTC")` — which
     # `alembic revision` needs for `alembic.ini`'s `timezone = UTC` — raises
@@ -339,46 +347,6 @@ forbidden_modules = ["qdrant_client", "minio", "boto3"]
 # it. Named this way, a new module under `dw_memory` is covered the day it is
 # written, and a second provider import has to be argued for on this line.
 ignore_imports = ["dw_memory.adapters.qdrant_ranker -> qdrant_client"]
-
-[[tool.importlinter.contracts]]
-# ADR 0007 / channels Z1: what the bot hears decides nothing on its
-# own. The self-link flow links and unlinks a chat and replies; it cannot reach
-# the approval service or build an access context. Since Z4 the update entry
-# (`zalo_inbound`) and the inbound router (`dw_connectors.inbound`) are in it
-# too: they hand a linked person's message to commands registered at the
-# composition root, which receive a context the PLATFORM built from that
-# person's own membership, cut to the command's ceiling (ADR 0005 condition 2).
-# None of these modules can build one, read a scope or reach approvals — the
-# router's context type is a parameter the composition root binds. Z5's decide
-# command is registered the same way. The worker's poll lane is in it too,
-# which is why `dw_worker` and `dw_api` are root packages: an app package left
-# out of `root_packages` is one import-linter cannot see into.
-name = "The Zalo link flow and inbound router cannot reach approvals or access contexts"
-type = "forbidden"
-source_modules = [
-    "dw_connectors.adapters.zalo_link",
-    "dw_connectors.adapters.zalo_bot",
-    "dw_connectors.adapters.zalo_inbound",
-    "dw_connectors.inbound",
-    "dw_worker.consumers.zalo_poll",
-]
-forbidden_modules = ["dw_agent_runtime", "dw_platform", "dw_api"]
-
-[[tool.importlinter.contracts]]
-# The settings routes for the same link. Direct imports only: every route
-# reaches the approval service and the access-context factory indirectly,
-# through the composition root that `RequireAccessContext` resolves the caller
-# with. What this forbids is the route itself taking either, so the caller is
-# always the bearer token's user and never anything a chat sent.
-name = "The Zalo settings routes take neither approvals nor the access-context factory"
-type = "forbidden"
-source_modules = ["dw_api.routes.v1.zalo"]
-forbidden_modules = [
-    "dw_agent_runtime",
-    "dw_platform.application.identity",
-    "dw_api.bootstrap",
-]
-allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "Platform packages do not import app composition roots"

@@ -30,7 +30,7 @@
       "version": "1.2.0"
     }
   ],
-  "git_sha": "d9a7af661b70d54f4451f6e7d39e3e1156f61c4d",
+  "git_sha": "a5c142541297f807549b7424786250ac0a65d77f",
   "knowledge_index_version": "2026-07-25.structure-1",
   "memory_policy_version": "2.0.0",
   "platform_version": "0.1.0",
@@ -41,9 +41,9 @@
       "version": "1.1.0"
     },
     {
-      "checksum": "c0ec53bf9f752948ddcb910c88cfb61f04020ee4c1e437aae74f77623fcaf075",
+      "checksum": "92b041fa9bf1b7555854ff4c45daad2a6c9dbb77155fecc8bf1afb154bc5b1a9",
       "policy_id": "retention",
-      "version": "1.7.0"
+      "version": "1.8.0"
     },
     {
       "checksum": "6cd61b8265d8ce82fdd5047dbec29a09cf5ce6b705226bb97fc24b7e19bf3be5",

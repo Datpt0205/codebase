@@ -66,8 +66,15 @@ can move to its next step and what blocks it (counts by severity, UNKNOWN
 included), and what is mine to do next. Detail opens on demand; nothing a
 decision needs sits behind hover or a collapsed panel.
 
+Only what the person acts on is on the page: too much text confuses. A
+subtitle carries counts and facts, not how the page works; that explanation
+opens on demand (a "?" that opens on click, tap and keyboard), never as a
+paragraph on the page. A table keeps the columns a decision needs; the rest
+opens in its expanded row or the record's page.
+
 **Ask:** with nothing clicked, can a person say whether this case can move on
-and what they should do next?
+and what they should do next? And is there a sentence here they do not need
+to do it?
 
 ## 3. Every control, every state
 
@@ -184,7 +191,7 @@ account numbers) are masked in the support context.
   whole); the activity log; previews of uploaded files that carry prices (a
   quotation attached to a case, for example); previews and exports of
   generated documents;
-  search and the command palette; toasts, notifications, email and Zalo cards;
+  search and the command palette; toasts, notifications, email and chat cards;
   page title, URL and query string, export file name, `aria-label`; analytics,
   logs, traces, errors.
 - **Derived leaks:** a sort by price, a bar's length, a share of total value, a
@@ -272,6 +279,9 @@ came from?
   "bạn", don't blame ("Số tiền phải là số nguyên", not "Bạn nhập sai"), and the
   machine never speaks as "tôi". Buttons name the outcome ("Gửi duyệt", not
   "OK").
+- **One tone-mark style, the old one:** "hủy", "xóa", "khóa", "hòa", "thủy",
+  never "huỷ", "xoá", "khoá"; `apps/web/lib/__tests__/tone-marks.test.ts`
+  fails on the other in the web app and `@dw/ui`.
 
 **Ask:** is this screen still right on a laptop set to UTC+9, and with the
 longest real record name in it?
@@ -341,7 +351,7 @@ will be lost?
   responds within 100 ms.
 - **Links:** every view a person would send to a colleague has its own URL (the
   workspace, the tab, the filters, the open item). A link from a notification or
-  a Zalo or email card opens that item after sign-in, or says why it cannot.
+  a chat or email card opens that item after sign-in, or says why it cannot.
   Back restores the filter and scroll. `<title>` names the record and the tab.
   The identifying cell is a real link that opens in a new tab; a control inside
   a row never also opens the row.
@@ -394,12 +404,17 @@ came for, and can they send a colleague a link to it?
 ## How it is checked, and what the check cannot see
 
 Runs today: `/code-review`'s Standards axis reading `.claude/rules/` (where the
-plugin is installed: `CLAUDE.md` "Agent skills"), and `apps/web/e2e` with one
-Desktop Chrome project. Owed: web tests in CI, the layer-order spec among them
-(`.claude/plans/web-ui/antd-shell/issues/10-web-tests-in-ci.md`), and the
-viewport and time-zone projects of section 12 (the "Open" list of
-`.claude/plans/web-ui.md`). Until those run, every guard this file asks for ships with its
-own test that goes red without it (`failure-modes.md` #3): no price in the DOM
+plugin is installed: `CLAUDE.md` "Agent skills"); the web unit step (in CI),
+which holds the theme-contrast, tone-mark and antd-only tests,
+`design-literals.test.ts` (section 1's colour, type, radius and easing
+literals, with a baseline that only shrinks) and `a11y-shared.test.tsx` (axe
+on the `@dw/ui` pieces); and `apps/web/e2e` (needs the stack, not in CI) with
+one Desktop Chrome project, `antd-shell.spec.ts` (the layer order, rendered)
+and `a11y.spec.ts` (axe on every menu page, rendered). Owed: the viewport and time-zone projects of section 12 (the
+"Open" list of `.claude/plans/web-ui.md`). The full list, and how to run
+each, is the `product-design-engineering` skill's `references/verification.md`.
+Every guard this file asks for ships with its own test that goes red without
+it (`failure-modes.md` #3): no price in the DOM
 or the network for a role that may not see it, a disabled action's endpoint
 refused when called directly.
 

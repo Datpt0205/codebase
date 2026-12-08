@@ -16,7 +16,7 @@ checklist as sufficient would miss exactly the dangerous half.
 
 ---
 
-## 0. A check that cannot see the thing it checks (found 1×)
+## 0. A check that cannot see the thing it checks (found 5×)
 
 Numbered zero because it comes before the rest: a check you trust that is blind
 to part of what it covers makes every finding below it unreliable.
@@ -32,7 +32,34 @@ Enabling RLS on a partitioned parent applies its policies to rows reached THROUG
 the parent. A partition addressed by its own name is an ordinary table using its
 own settings.
 
-**Ask:** what can this check NOT see? A check over source text cannot see what the
+The second was a test over FastAPI's route table: `test_support_routes.py`
+walked `app.routes` for routes open to a support context and compared the
+result with `SUPPORT_ALLOWED_ROUTES`. FastAPI 0.141 keeps an included router as
+one `_IncludedRouter` entry, so the walk found no included route at all and the
+test compared two empty sets for as long as both were empty. It went unnoticed
+until the first route was opened.
+
+The third was a list of suffixes. A test forbidding a context's routes from
+deciding what a checker decides looked for routes ending in `/approval`,
+`/approve` and `/cross-check`, and the tenant rules route that decided a
+version ended in `/decision`: a checker's decision, passing the test written
+to forbid it, for weeks.
+
+The fourth was a reading of someone else's system. "The customer's ERP
+integration never writes the base price into the request" was concluded from
+the procedure that a disabled scheduled job calls. A trigger on the staging
+table wrote the base price, a dozen related fields and a closed status on
+every insert. The conclusion went into a review before the trigger was read.
+
+The fifth was a pattern. New values were added to a stage enum in code and no
+migration added them to the column's CHECK: every unit test passed, and only
+the integration run on PostgreSQL said so. Then a schema test, reading a
+CHECK's values with `'([a-z_]+)'::text`, could not see `remind_2` once the
+migration put it there, and stayed red as if it had not. A pattern that reads
+values is a list of what it can see (`[a-z_0-9]` now).
+
+**Ask:** what can this check NOT see? When reading an integration, list
+everything that can fire: jobs, triggers and the procedures both call. A check over source text cannot see what the
 database creates on its own. Where the truth lives in a running system, ask the
 running system — `test_rls_coverage.py` walks `pg_class`, partitions included.
 
@@ -86,7 +113,7 @@ move on.
 
 A new guard ships with a demonstration that removing the guard turns a test red.
 
-## 4. Trusting a library instead of measuring it — NOT THINKABLE (found 5×)
+## 4. Trusting a library instead of measuring it — NOT THINKABLE (found 8×)
 
 MinIO withdrew both its images from Docker Hub; the error read as a credentials
 problem. The move to quay.io held until MinIO withdrew them there too: twelve
@@ -95,7 +122,16 @@ because its cache still held the image. The store is SeaweedFS now, behind a
 contract test any replacement must pass first. deepagents changed which builtin tools it installs. Three of five
 documented assumptions about `SummarizationMiddleware` were wrong when run. mypy
 narrowed `sys.platform` differently per machine, so a typecheck passed locally and
-failed in CI.
+failed in CI. An on-premises compose said four requests share Ollama's loaded
+model; run, Ollama refused parallel slots for that model. On its first start,
+its GPU discovery timed out and it served on CPU behind a passing healthcheck.
+PostgreSQL's regex engine refuses a repetition count above 255, so a CHECK
+written `^[!-~]{1,512}$` fails every insert at run time while the migration
+applies cleanly: twice. Bound the length with `char_length`, not `{n,m}`. Keycloak's realm import
+leaves an unset `${VAR}` as the literal text, so a client secret written
+`"${DW_ACCOUNTS_CLIENT_SECRET}"` imported without the variable is a secret
+anyone reading the repository knows (measured on 26.7.2, 2026-10-25, before
+it shipped); compose now refuses to start without it.
 
 No amount of care catches these. The habit that does:
 
@@ -124,13 +160,16 @@ because PID 1 was the app and reaped nothing — and a zombie still counts again
 **Ask:** what removes this, and when? A cache with a TTL, a row with a retention
 rule, a dict keyed by something unbounded — each needs an answer.
 
-## 7. Defaults that fail open (found 3×)
+## 7. Defaults that fail open (found 4×)
 
 `provenance_refs jsonb DEFAULT '[]' NOT NULL` — an empty array satisfies NOT NULL,
 so "provenance required" was enforced by nothing. A cache read as
 `data.get("record_visibility", "open")`, so an entry written before the field
 existed reads as the permissive value for as long as its TTL. Text columns holding
-a fixed set of values with no CHECK constraint.
+a fixed set of values with no CHECK constraint. Three append-only tables
+granted `SELECT, INSERT, DELETE` and still held UPDATE: the schema's
+`ALTER DEFAULT PRIVILEGES` had given it, and a GRANT never takes anything away.
+A table that withholds a verb REVOKEs it.
 
 **Ask:** if this value is missing or unreadable, what happens? Refusing a
 legitimate action is recoverable; allowing an illegitimate one is not. Narrow

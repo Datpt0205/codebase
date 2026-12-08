@@ -29,12 +29,10 @@ def member_status() -> sa.ColumnElement[str]:
 
     The one reading of a member's status, for the workspace directory and the
     tenant-wide member list alike: signed in means a sign-in identity is linked
-    to the user. A linked chat is a delivery address, not a sign-in, so it does
-    not count. Correlated on `platform.users`, which the caller's query joins.
+    to the user. Correlated on `platform.users`, which the caller's query joins.
     """
     signed_in = sa.exists().where(
         tables.external_identities.c.user_id == tables.users.c.id,
-        tables.external_identities.c.provider.not_in(tables.CHANNEL_LINK_PROVIDERS),
     )
     return sa.case((signed_in, sa.literal("active")), else_=sa.literal("invited"))
 

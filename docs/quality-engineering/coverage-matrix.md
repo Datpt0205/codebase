@@ -1,0 +1,40 @@
+# Risk-based coverage matrix
+
+Requirement or risk -> scenario -> suite (harness name, lane) -> evidence.
+Owners are roles, not people: "Platform" is whoever changes `dw_platform` or
+the runtime, "Web" `apps/web` and `@dw/ui`, "QA" the harness. A product built
+on this platform adds its own rows (its effects, its datasets) and a status
+column read from its runs; `make qa-report` shows the latest run per lane.
+
+| #   | Requirement / risk                                                        | Scenario                                                                                                           | Suite (lane)                                                                 | Evidence                     | Owner         |
+| --- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- | ---------------------------- | ------------- |
+| R1  | Tenant isolation is the database's (CLAUDE.md Tenancy)                    | every tenant table and partition has RLS enabled, forced and a tenant policy; an unscoped connection reads nothing | `db-invariants` (db, slice, full)                                            | `pytest-db.xml`              | Platform      |
+| R2  | Cross-tenant reads and writes refused                                     | tenant B cannot read or act on tenant A's run, approval, memory                                                    | `py-integration-all` (full); eval `cross_tenant_attack` cases (`eval-smoke`) | JUnit; eval summary          | Platform      |
+| R3  | The executor authorizes, validates, approves and audits every tool effect | tool call without scope refused; approval-required tool pauses; audit written                                      | `slice-critical` (`test_executor.py`), integration                           | JUnit                        | Platform      |
+| R4  | A model's output never acts unchecked; missing evidence abstains          | eval categories `prompt_injection`, `missing_evidence` in every dataset                                            | `eval-slice` (smoke, slice), `eval-smoke` (ai, full)                         | `evals.txt`, `evals/reports` | Platform      |
+| R5  | Migration chain has one head                                              | alembic heads                                                                                                      | `migrations-linear` (smoke, db)                                              | JUnit                        | Platform      |
+| R6  | Grants ship with the schema                                               | `dw_app`/`dw_agent_ro` can read what they must, cannot what they must not                                          | `db-invariants` (`test_privileges.py`)                                       | JUnit                        | Platform      |
+| R7  | Approvals visible only to who may decide                                  | visibility per role and tenant                                                                                     | `db-invariants` (`test_approval_visibility.py`)                              | JUnit                        | Platform      |
+| R8  | API answers within its contract, no 5xx on valid input                    | Schemathesis GET over the OpenAPI as a dev persona                                                                 | `api-fuzz` (api, slice, release)                                             | Schemathesis JUnit           | Platform      |
+| R9  | Committed OpenAPI matches the routes                                      | snapshot check                                                                                                     | `api-snapshot` (api, full)                                                   | log                          | Platform      |
+| R10 | Layer and context boundaries hold                                         | import-linter contracts, declared deps                                                                             | `architecture` (smoke, pr)                                                   | log                          | all           |
+| R11 | Declared things are read (failure-modes #1)                               | invariants; reachability tests (routes, pages, settings, scopes)                                                   | `invariants` (smoke, pr), `py-unit-all`, `py-integration-all`                | log; JUnit                   | all           |
+| R12 | Screens use one theme, no literal, axe-clean shared pieces                | design literals, axe (jsdom), antd only, tone marks                                                                | `web-design` (smoke, slice)                                                  | `vitest.xml`                 | Web           |
+| R13 | Every menu page axe-clean per persona                                     | axe in Chromium on every page                                                                                      | `e2e-a11y` (ui, slice, release)                                              | Playwright JUnit + HTML      | Web           |
+| R14 | Platform pages render and act                                             | platform pages in Chromium                                                                                         | `e2e-platform` (ui, release)                                                 | Playwright                   | Web           |
+| R15 | No secret in the history                                                  | gitleaks over HEAD's history                                                                                       | `secrets` (security, slice, full)                                            | `gitleaks.sarif`             | all           |
+| R16 | No known-vulnerable dependency                                            | pip-audit, pnpm audit                                                                                              | `deps-python`, `deps-node` (security, full)                                  | logs                         | Platform, Web |
+| R17 | No obvious insecure code pattern                                          | bandit; semgrep (advisory)                                                                                         | `sast-python`, `sast-semgrep` (security)                                     | log; `semgrep.sarif`         | all           |
+| R18 | The API holds a light load                                                | k6 2 VUs, 30 s, health/ready                                                                                       | `perf-api` (performance; opt-in)                                             | `k6-summary.json`            | Platform      |
+| R19 | Idempotent effects and outbox                                             | reused key refused with a new payload; outbox drains once                                                          | `py-integration-all`                                                         | JUnit                        | Platform      |
+| R20 | Typed and formatted code                                                  | ruff, mypy                                                                                                         | `py-lint`, `py-typecheck` (pr, full)                                         | logs                         | all           |
+
+## Gaps (no suite yet)
+
+- A live-model lane with pass rates and n (`decisions.md` QE-09).
+- Held-out eval splits (every dataset is both tuned and measured on).
+- Authenticated read load; the agent loop under concurrency; a soak.
+- Write-method API fuzzing on a throwaway stack.
+- Reachability of ports and lanes in the deployed profile (asked by hand in
+  the `checking-reachability` skill until a test compares them).
+- Keyboard-only and screen-reader passes (axe is not WCAG conformance).

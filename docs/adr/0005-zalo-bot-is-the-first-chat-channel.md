@@ -1,5 +1,6 @@
 ---
-status: Accepted
+status: Withdrawn
+withdrawn: 2026-12-08
 date: 2026-10-07
 source:
     - ../../packages/python/dw_connectors/src/dw_connectors/ports.py # ChatSenderPort
@@ -13,6 +14,14 @@ source:
     - ../../db/migrations/versions/02930a73bbdf_platform_channel_link_nonces.py
     - ../../db/migrations/versions/9f2becb1bf80_platform_channel_inbound_messages_and_.py
 ---
+
+> **Withdrawn.** 2026-12-08, the owner: the platform carries no chat channel;
+> Zalo was removed, and Teams is the next one when it is built.
+> The link, the inbound router and their tables went with it (migration
+> `317c07929725`). Kept as the record. The next channel that stores a chat
+> address in `external_identities` brings back what this ADR's condition 1
+> asked for: that row is never resolved as a sign-in (the
+> `CHANNEL_LINK_PROVIDERS` filter left with Zalo, having nothing to filter).
 
 # 0005. The Zalo bot is the first chat channel; a link is never a login, and an inbound command acts with a context built server-side from the linked person's membership
 

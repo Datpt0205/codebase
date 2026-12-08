@@ -52,9 +52,7 @@
 	# The platform API only. `/metrics` is unauthenticated by design and relies
 	# on being reachable from dw-internal alone (main.py); proxying the whole
 	# host would publish it. An allow-list fails closed for any route added at
-	# the root later. The Zalo webhook is /api/v1/zalo/webhook, so it is here
-	# and on no other host; its secret travels in a header, never in the path,
-	# and this file writes no access log that could record either.
+	# the root later.
 	handle /api/* {
 		reverse_proxy api:8000
 	}
