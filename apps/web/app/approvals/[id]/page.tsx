@@ -10,14 +10,11 @@ import {
   Card,
   Descriptions,
   Flex,
-  Input,
   Skeleton,
   Tag,
-  Tooltip,
   Typography,
 } from "antd";
-import { MessageOutlined } from "@ant-design/icons";
-import type { Approval, ApprovalViewOutcome } from "@dw/contracts";
+import type { Approval } from "@dw/contracts";
 import {
   ToolApprovalPayload,
   approvalTitle,
@@ -27,19 +24,6 @@ import { useAuth } from "../../../lib/auth/auth-context";
 import { formatDateTime } from "../../../lib/dates";
 import { errorMessage } from "../../../lib/error-message";
 import { apiClient } from "../../../lib/session";
-
-type Reason = NonNullable<ApprovalViewOutcome["unavailable_reason"]>;
-
-/** Why no code is offered, in words; one sentence per reason the server gives. */
-const REASON: Record<Reason, string> = {
-  not_pending: "Yêu cầu này đã được quyết hoặc đã hủy.",
-  cannot_decide: "Bạn không có quyền quyết yêu cầu này.",
-  requester: "Bạn đã tạo yêu cầu này nên không tự quyết được (tách nhiệm).",
-  web_only: "Loại yêu cầu này chỉ quyết trên web.",
-  not_linked: "Bạn chưa kết nối Zalo, nên chưa quyết qua Zalo được.",
-  comment_required: "Loại yêu cầu này cần nhận xét trước khi lấy mã.",
-  channel_off: "Quyết qua Zalo chưa bật ở hệ thống này.",
-};
 
 const BREADCRUMB = [{ title: <Link href="/approvals">Duyệt</Link> }];
 
@@ -67,15 +51,12 @@ function Header({ approval }: { approval?: Approval }) {
 type Load =
   | { kind: "loading" }
   | { kind: "error"; message: string }
-  | { kind: "ready"; approval: Approval; view: ApprovalViewOutcome };
+  | { kind: "ready"; approval: Approval };
 
 /**
- * One approval, the page a notification and its Zalo message link to
- * (`/approvals/<id>?workspace=<id>`, ADR 0007). Opening it records a view;
- * the viewer may ask for a single-use code to decide it on Zalo, bound to the
- * comment written here. The decision itself is the server's: this page offers
- * a code only when the server says one can be issued, and says why not
- * otherwise.
+ * One approval, the page a notification links to
+ * (`/approvals/<id>?workspace=<id>`): what is being approved, and the way to
+ * the inbox where it is decided.
  */
 export default function ApprovalPage() {
   // `useSearchParams` needs a Suspense boundary above the component calling it.
@@ -106,11 +87,8 @@ function ApprovalDetail() {
   const load = useCallback(async () => {
     setState({ kind: "loading" });
     try {
-      const client = apiClient();
-      const approval = await client.getApproval(id);
-      // Opening is a view the server records, whatever is offered after it.
-      const view = await client.viewApproval(id, {});
-      setState({ kind: "ready", approval, view });
+      const approval = await apiClient().getApproval(id);
+      setState({ kind: "ready", approval });
     } catch (error) {
       setState({ kind: "error", message: errorMessage(error) });
     }
@@ -156,7 +134,7 @@ function ApprovalDetail() {
     );
   }
 
-  const { approval, view } = state;
+  const { approval } = state;
   return (
     <div className="mx-auto max-w-3xl">
       <Header approval={approval} />
@@ -182,169 +160,15 @@ function ApprovalDetail() {
                   label: "Tạo lúc",
                   children: formatDateTime(approval.created_at),
                 },
-                {
-                  key: "viewed",
-                  label: "Bạn xem lúc",
-                  children: formatDateTime(view.viewed_at),
-                },
               ]}
             />
             <ToolApprovalPayload payload={approval.payload} />
           </Flex>
         </Card>
-        <ZaloDecision approval={approval} view={view} />
         <Typography.Text>
           Quyết trên web: <Link href="/approvals">mở trang Duyệt</Link>.
         </Typography.Text>
       </Flex>
     </div>
-  );
-}
-
-function ZaloDecision({
-  approval,
-  view,
-}: {
-  approval: Approval;
-  view: ApprovalViewOutcome;
-}) {
-  const [comment, setComment] = useState("");
-  const [issued, setIssued] = useState<ApprovalViewOutcome | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [expired, setExpired] = useState(false);
-
-  // A code lives ten minutes; the page says so when it lapses rather than
-  // keep showing digits the bot will refuse.
-  useEffect(() => {
-    setExpired(false);
-    if (!issued?.expires_at) return;
-    const left = Date.parse(issued.expires_at) - Date.now();
-    // setTimeout holds at most 2^31-1 ms; a longer wait fires at once.
-    const timer = setTimeout(
-      () => setExpired(true),
-      Math.min(Math.max(0, left), 2_147_483_647),
-    );
-    return () => clearTimeout(timer);
-  }, [issued]);
-
-  const reason = issued?.unavailable_reason ?? view.unavailable_reason;
-  if (reason && reason !== "comment_required") {
-    return (
-      <Card size="small" title="Quyết qua Zalo">
-        <Flex vertical gap="small">
-          <Typography.Text>{REASON[reason]}</Typography.Text>
-        </Flex>
-      </Card>
-    );
-  }
-
-  const needsComment = view.requires_comment && !comment.trim();
-  async function issue() {
-    setBusy(true);
-    try {
-      const outcome = await apiClient().viewApproval(approval.id, {
-        comment,
-        issue_code: true,
-      });
-      setIssued(outcome);
-      setError(null);
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const button = (
-    <Button
-      type="primary"
-      size="large"
-      icon={<MessageOutlined aria-hidden />}
-      loading={busy}
-      disabled={needsComment}
-      onClick={() => void issue()}
-    >
-      {issued?.code ? "Lấy mã mới" : "Lấy mã để quyết qua Zalo"}
-    </Button>
-  );
-  const commentRequired = REASON.comment_required;
-
-  return (
-    <Card size="small" title="Quyết qua Zalo">
-      <Flex vertical gap="middle">
-        <Typography.Text>
-          Nhập nhận xét rồi lấy mã; gửi đúng câu lệnh cho bot Zalo. Mã dùng một
-          lần, sống 10 phút, và không bao giờ được gửi qua Zalo.
-        </Typography.Text>
-        <Flex vertical gap={4}>
-          <label htmlFor="approval-comment">
-            <Typography.Text strong>
-              {view.requires_comment
-                ? "Nhận xét (bắt buộc)"
-                : "Nhận xét (không bắt buộc)"}
-            </Typography.Text>
-          </label>
-          <Input.TextArea
-            id="approval-comment"
-            rows={3}
-            maxLength={2000}
-            value={comment}
-            onChange={(event) => setComment(event.target.value)}
-            placeholder="Ví dụ: Mẫu đạt, đồng ý phát triển."
-          />
-        </Flex>
-        <Flex wrap gap="small" align="center">
-          {needsComment ? (
-            <Tooltip title={commentRequired}>
-              <span className="inline-flex">{button}</span>
-            </Tooltip>
-          ) : (
-            button
-          )}
-          {needsComment && <Typography.Text>{commentRequired}</Typography.Text>}
-        </Flex>
-        {error != null && <Alert type="error" showIcon title={error} />}
-        {issued?.code && issued.command_approve && issued.command_reject && (
-          <Flex vertical gap="small" role="status">
-            {expired ? (
-              <Alert
-                type="warning"
-                showIcon
-                title="Mã đã hết hạn. Bấm “Lấy mã mới” để quyết qua Zalo."
-              />
-            ) : (
-              <>
-                <Typography.Text>
-                  Mã của bạn:{" "}
-                  <Typography.Text strong code>
-                    {issued.code}
-                  </Typography.Text>{" "}
-                  — hết hạn lúc {formatDateTime(issued.expires_at)}.
-                </Typography.Text>
-                <Typography.Text>Để duyệt, gửi cho bot:</Typography.Text>
-                <Typography.Text
-                  code
-                  copyable={{ text: issued.command_approve }}
-                  className="break-all"
-                >
-                  {issued.command_approve}
-                </Typography.Text>
-                <Typography.Text>
-                  Để không duyệt, gửi kèm lý do:
-                </Typography.Text>
-                <Typography.Text
-                  code
-                  copyable={{ text: issued.command_reject }}
-                  className="break-all"
-                >
-                  {issued.command_reject}
-                </Typography.Text>
-              </>
-            )}
-          </Flex>
-        )}
-      </Flex>
-    </Card>
   );
 }

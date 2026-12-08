@@ -65,9 +65,9 @@ class MembershipLookupPort(Protocol):
 def context_from(access: MembershipAccess) -> AccessContext:
     """The access context for a membership the database confirmed.
 
-    One mapping for every way a context is built — a signed-in request here, a
-    linked chat in ``channel_access`` — so a field added to the snapshot cannot
-    reach one path and silently default on the other.
+    The one mapping from a confirmed membership to a context, so a field added
+    to the snapshot reaches every context built from it instead of silently
+    defaulting on one path.
     """
     return AccessContext(
         tenant_id=access.tenant_id,

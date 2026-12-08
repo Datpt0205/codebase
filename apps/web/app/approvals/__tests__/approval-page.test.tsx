@@ -1,14 +1,6 @@
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { Approval, ApprovalViewOutcome } from "@dw/contracts";
-import { formatDateTime } from "../../../lib/dates";
+import type { Approval } from "@dw/contracts";
 
 const APPROVAL_ID = "8d6c1f8e-0000-4000-8000-000000000001";
 const HOME = "11111111-1111-4111-8111-111111111111";
@@ -32,9 +24,8 @@ vi.mock("../../../lib/auth/auth-context", () => ({
 }));
 
 const getApproval = vi.fn();
-const viewApproval = vi.fn();
 vi.mock("../../../lib/session", () => ({
-  apiClient: () => ({ getApproval, viewApproval }),
+  apiClient: () => ({ getApproval }),
 }));
 
 import ApprovalPage from "../[id]/page";
@@ -64,7 +55,6 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   getApproval.mockReset();
-  viewApproval.mockReset();
   selectWorkspace.mockClear();
   search = new URLSearchParams();
   active = HOME;
@@ -88,111 +78,23 @@ function approval(overrides: Partial<Approval> = {}): Approval {
   };
 }
 
-function outcome(
-  overrides: Partial<ApprovalViewOutcome> = {},
-): ApprovalViewOutcome {
-  return {
-    viewed_at: "2026-10-07T03:00:00Z",
-    requires_comment: true,
-    code: null,
-    expires_at: null,
-    command_approve: null,
-    command_reject: null,
-    unavailable_reason: null,
-    ...overrides,
-  };
-}
-
-const ISSUED = outcome({
-  code: "482193",
-  expires_at: "2099-10-07T03:10:00Z",
-  command_approve: "DUYỆT 482193",
-  command_reject: "KHÔNG 482193 <lý do>",
-});
-
 describe("an approval's page", () => {
-  it("records the view on open, then issues a code bound to the comment", async () => {
-    window.innerWidth = 320;
+  it("shows what is being approved and leads to the inbox that decides it", async () => {
     getApproval.mockResolvedValue(approval());
-    viewApproval.mockResolvedValueOnce(outcome()).mockResolvedValueOnce(ISSUED);
     render(<ApprovalPage />);
 
-    expect(await screen.findByText(/Phát hành đơn 007/)).toBeTruthy();
-    expect(viewApproval).toHaveBeenCalledWith(APPROVAL_ID, {});
-    // A strict type: no code until a comment is written, and it says why.
-    const ask = screen.getByRole("button", {
-      name: /Lấy mã để quyết qua Zalo/,
-    });
-    expect(ask.hasAttribute("disabled")).toBe(true);
     expect(
-      screen.getByText("Loại yêu cầu này cần nhận xét trước khi lấy mã."),
+      await screen.findByText("Phát hành đơn 007 cho nhà cung cấp"),
     ).toBeTruthy();
-
-    fireEvent.change(screen.getByLabelText("Nhận xét (bắt buộc)"), {
-      target: { value: "Mẫu đạt, đồng ý." },
-    });
-    fireEvent.click(
-      screen.getByRole("button", { name: /Lấy mã để quyết qua Zalo/ }),
-    );
-
-    expect(await screen.findByText("482193")).toBeTruthy();
-    expect(viewApproval).toHaveBeenLastCalledWith(APPROVAL_ID, {
-      comment: "Mẫu đạt, đồng ý.",
-      issue_code: true,
-    });
-    expect(document.body.textContent).toContain(
-      `hết hạn lúc ${formatDateTime(ISSUED.expires_at)}.`,
-    );
-    const approve = screen.getByText("DUYỆT 482193");
-    const reject = screen.getByText("KHÔNG 482193 <lý do>");
-    // At 320 px the commands wrap rather than push the page sideways.
-    expect(approve.closest(".break-all")).not.toBeNull();
-    expect(reject.closest(".break-all")).not.toBeNull();
+    expect(getApproval).toHaveBeenCalledWith(APPROVAL_ID);
     expect(
-      screen.getAllByRole("button", { name: /Sao chép|Copy/i }).length,
-    ).toBeGreaterThanOrEqual(2);
-    expect(screen.getByRole("button", { name: /Lấy mã mới/ })).toBeTruthy();
+      screen.getByRole("link", { name: "mở trang Duyệt" }).getAttribute("href"),
+    ).toBe("/approvals");
   });
-
-  it("says a lapsed code has expired instead of showing its digits", async () => {
-    getApproval.mockResolvedValue(approval({ requires_comment: false }));
-    viewApproval
-      .mockResolvedValueOnce(outcome({ requires_comment: false }))
-      .mockResolvedValueOnce({ ...ISSUED, expires_at: "2000-01-01T00:00:00Z" });
-    render(<ApprovalPage />);
-    fireEvent.click(
-      await screen.findByRole("button", { name: /Lấy mã để quyết qua Zalo/ }),
-    );
-
-    expect(await screen.findByText(/Mã đã hết hạn/)).toBeTruthy();
-    expect(screen.queryByText("DUYỆT 482193")).toBeNull();
-  });
-
-  it.each([
-    ["web_only", "Loại yêu cầu này chỉ quyết trên web."],
-    [
-      "requester",
-      "Bạn đã tạo yêu cầu này nên không tự quyết được (tách nhiệm).",
-    ],
-    ["not_pending", "Yêu cầu này đã được quyết hoặc đã hủy."],
-    ["cannot_decide", "Bạn không có quyền quyết yêu cầu này."],
-    ["channel_off", "Quyết qua Zalo chưa bật ở hệ thống này."],
-  ] as const)(
-    "offers no code when the server says %s, and says why",
-    async (reason, text) => {
-      getApproval.mockResolvedValue(approval());
-      viewApproval.mockResolvedValue(outcome({ unavailable_reason: reason }));
-      render(<ApprovalPage />);
-
-      expect(await screen.findByText(text)).toBeTruthy();
-      expect(screen.queryByRole("button", { name: /Lấy mã/ })).toBeNull();
-    },
-  );
 
   it("switches to the approval's workspace from the link before loading", async () => {
     search = new URLSearchParams({ workspace: OTHER });
     getApproval.mockResolvedValue(approval());
-    viewApproval.mockResolvedValue(outcome());
     const { rerender } = render(<ApprovalPage />);
 
     expect(selectWorkspace).toHaveBeenCalledWith(OTHER);
@@ -213,6 +115,5 @@ describe("an approval's page", () => {
       ),
     ).toBeTruthy();
     expect(getApproval).not.toHaveBeenCalled();
-    expect(viewApproval).not.toHaveBeenCalled();
   });
 });

@@ -229,11 +229,12 @@ kind of change nobody makes and everybody works around.
   inbound event starts runs no request ever touched. The limit comes from the
   plan through `RunAllowancePort`, which the runtime declares and the platform
   satisfies, so neither package reads the other's table.
-- Channels are reached through a port, never a provider's client. `ChatSenderPort`
-  is the narrow intersection every channel can satisfy; code needing one
-  provider's own features takes that provider's client and says so in its type.
-  A provider adapter that does not fit gets an anti-corruption layer, not a
-  widened port.
+- Channels are reached through a port, never a provider's client: the narrow
+  intersection every channel can satisfy (none exists since the Zalo channel
+  was removed, 2026-12-08; the next chat channel, Teams, declares it). Code
+  needing one provider's own features takes that provider's client and says so
+  in its type. A provider adapter that does not fit gets an anti-corruption
+  layer, not a widened port.
 - Approval pauses and resumes a durable, checkpointed run. An approval with no
   run announces its decision instead: `ApproveAndResumeService.decide` writes one
   outbox event `<approval_type>.decided` in the decision's transaction, and the

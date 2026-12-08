@@ -17,7 +17,7 @@ import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC
-from typing import Any, Protocol
+from typing import Any
 
 from dw_agent_runtime.adapters.run_store import RunRecord, RunStatus, SqlWorkerRunStore
 from dw_agent_runtime.contracts import RunContext
@@ -33,7 +33,7 @@ from dw_platform.application.authorization import (
     holds_stamped_scope,
     permission_denied,
 )
-from dw_platform.application.ports import PlatformUnitOfWork, PlatformUnitOfWorkFactory
+from dw_platform.application.ports import PlatformUnitOfWorkFactory
 from dw_platform.domain.approval import (
     APPROVALS_DECIDE,
     ApprovalDecision,
@@ -55,27 +55,8 @@ in `decide` (memory: the decider must be cleared for what they are deciding on).
 DECIDED_EVENT_SCHEMA = "1.0"
 
 # Every decision writes exactly one audit row, in its own transaction, naming
-# the decider (approval-audit-and-workspace/01). One admitted by something
-# outside the approval (a single-use code, ADR 0007) keeps its own action, which
-# also records what admitted it; every other decision writes `approval.decided`.
+# the decider (approval-audit-and-workspace/01).
 DECIDED_ACTION = "approval.decided"
-CHANNEL_DECIDED_ACTION = "approval.channel_decided"
-
-
-class DecisionAdmission(Protocol):
-    """What one decision must also show, beyond who may decide it.
-
-    Not a `DecisionGuard`, which is per approval TYPE and synchronous: this is
-    per DECISION, passed by the caller, and runs inside `decide`'s own unit of
-    work after every check `decide` makes and before anything is written, so
-    what it consumes (a single-use code) is consumed only by a decision that
-    is then written, and restored by the rollback of one that is not. Raises
-    to refuse; returns what the decision's audit event records about it.
-    """
-
-    async def admit(
-        self, uow: PlatformUnitOfWork, request: ApprovalRequest, context: AccessContext
-    ) -> Mapping[str, object]: ...
 
 
 @dataclass
@@ -171,14 +152,8 @@ class ApproveAndResumeService:
         context: AccessContext,
         authorization: ScopeAuthorizationService,
         approved_action_ids: list[str] | None = None,
-        channel: str = "web",
-        admission: DecisionAdmission | None = None,
     ) -> ApprovalRequest:
-        """Decide, then resume the run. `channel` is where the decision came
-        from (`web`, or `zalo` through `ChannelApprovalDecisionService`): it is
-        written on the decision row and is the resumed run's channel.
-        `admission`, when given, must admit this decision inside the same unit
-        of work (see `DecisionAdmission`)."""
+        """Decide, then resume the run."""
         async with self.uow_factory(context) as uow:
             # Narrowed to the caller's workspace by the repository: RLS on
             # approval_requests narrows by tenant only. Another workspace's
@@ -229,7 +204,6 @@ class ApproveAndResumeService:
             if guard is not None:
                 guard(request, context)
             record = await self._resumable_run(context, request)
-            admitted = None if admission is None else await admission.admit(uow, request, context)
 
             decision = request.decide(
                 decision_id=self.id_generator.new_uuid(),
@@ -237,7 +211,7 @@ class ApproveAndResumeService:
                 outcome=DecisionOutcome.APPROVED if approve else DecisionOutcome.REJECTED,
                 decided_at=self.clock.now().astimezone(UTC),
                 comment=comment,
-                channel=channel,
+                channel="web",
             )
             await uow.approvals.save(request)
             await uow.approvals.add_decision(decision)
@@ -245,11 +219,7 @@ class ApproveAndResumeService:
                 await uow.outbox.add(self._decided_event(request, decision))
             # Before the commit, in the decision's transaction: a decision with
             # no trail, or a trail for a decision rolled back, is not possible.
-            await uow.audit.append(
-                self._decided_audit(request, decision)
-                if admitted is None
-                else self._admitted_audit(request, decision, admitted)
-            )
+            await uow.audit.append(self._decided_audit(request, decision))
             await uow.commit()
 
         if record is not None and request.run_id is not None:
@@ -277,7 +247,7 @@ class ApproveAndResumeService:
                     worker_id=record.worker_id,
                     worker_version=record.worker_version,
                     # Where the decision came from, so the resumed graph knows.
-                    channel=channel,
+                    channel=decision.channel,
                     # Authority comes from the run, not from whoever is
                     # approving it. Separation of duties guarantees they are
                     # different people, so reading it from the approver's
@@ -350,31 +320,6 @@ class ApproveAndResumeService:
                 # `approvals.decide`, and only on a type that is not strict).
                 "withdrawn": decision.outcome is DecisionOutcome.REJECTED
                 and decision.decided_by == request.requested_by,
-            },
-        )
-
-    def _admitted_audit(
-        self,
-        request: ApprovalRequest,
-        decision: ApprovalDecision,
-        admitted: Mapping[str, object],
-    ) -> AuditEvent:
-        return AuditEvent(
-            id=self.id_generator.new_uuid(),
-            tenant_id=request.tenant_id,
-            workspace_id=request.workspace_id,
-            actor_id=decision.decided_by,
-            action=CHANNEL_DECIDED_ACTION,
-            resource_type="approval_request",
-            resource_id=str(request.id),
-            occurred_at=decision.decided_at,
-            run_id=request.run_id,
-            details={
-                **admitted,
-                "channel": decision.channel,
-                "decision_id": str(decision.id),
-                "outcome": decision.outcome.value,
-                "approval_type": request.approval_type,
             },
         )
 

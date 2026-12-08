@@ -118,16 +118,6 @@ _PRINCIPAL_ONLY_ON_PURPOSE: dict[tuple[str, str], str] = {
         "sign-in names the workspaces of the caller's own memberships before one "
         "is chosen; SELECT only, through those memberships"
     ),
-    ("approval_decision_codes", "approval_decision_codes_self_select"): (
-        "a decision code is the person's own and the bot reads it from the chat's "
-        "linked person before it knows a tenant (migration e399be8c0a2d); SELECT "
-        "only, and every write runs under the tenant and workspace policy"
-    ),
-    ("channel_preferences", "channel_preferences_self"): (
-        "the workspace a person chose for chat commands is the person's own row, "
-        "read by the bot before it knows a tenant (migration 9f2becb1bf80); the FK "
-        "to the membership keeps it naming a workspace the person belongs to"
-    ),
 }
 
 # Policies that narrow by no setting at all. Each needs a reason, and the reason
@@ -523,60 +513,3 @@ async def test_a_policy_narrowed_by_principal_alone_has_a_written_reason(
         f"reasons for policies that no longer exist: "
         f"{sorted(set(_PRINCIPAL_ONLY_ON_PURPOSE) - found)}"
     )
-
-
-async def test_a_connection_that_binds_no_principal_reads_no_chat_preference(
-    db_urls: DatabaseUrls, session: AsyncSession
-) -> None:
-    """The principal-only table's version of the unscoped-connection contract
-    above: a row exists, and `dw_app` with no `app.principal_id` sees none."""
-    user, tenant, workspace = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-    for statement, params in (
-        (
-            "INSERT INTO platform.users (id, subject, display_name) VALUES (:u, :s, 'x')",
-            {"u": user, "s": f"rls|{user}"},
-        ),
-        (
-            "INSERT INTO platform.tenants (id, slug, name) VALUES (:t, :slug, 'T')",
-            {"t": tenant, "slug": f"rls-{tenant.hex[:8]}"},
-        ),
-        (
-            "INSERT INTO platform.workspaces (id, tenant_id, slug, name)"
-            " VALUES (:w, :t, 'main', 'Main')",
-            {"w": workspace, "t": tenant},
-        ),
-        (
-            "INSERT INTO platform.memberships (id, tenant_id, workspace_id, user_id)"
-            " VALUES (gen_random_uuid(), :t, :w, :u)",
-            {"t": tenant, "w": workspace, "u": user},
-        ),
-        (
-            "INSERT INTO platform.channel_preferences (user_id, tenant_id, workspace_id)"
-            " VALUES (:u, :t, :w)",
-            {"u": user, "t": tenant, "w": workspace},
-        ),
-    ):
-        await session.execute(sa.text(statement), params)
-    await session.commit()
-
-    engine = create_async_engine(db_urls.app, poolclass=NullPool)
-    try:
-        async with engine.connect() as conn:
-            # A tenant bound is not enough either: the row is narrowed by person.
-            await conn.execute(
-                sa.text("SELECT set_config('app.tenant_id', :t, true)"), {"t": str(tenant)}
-            )
-            seen = (
-                await conn.execute(sa.text("SELECT count(*) FROM platform.channel_preferences"))
-            ).scalar_one()
-    finally:
-        await engine.dispose()
-
-    there = (
-        await session.execute(
-            sa.text("SELECT count(*) FROM platform.channel_preferences WHERE user_id = :u"),
-            {"u": user},
-        )
-    ).scalar_one()
-    assert seen == 0, "a connection without a principal read a person's chat preference"
-    assert there == 1, "the probe row is missing, so the zero above proved nothing"

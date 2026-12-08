@@ -75,11 +75,6 @@ api_routes_called:
     kind: gap
     why: a tenant approves, rejects or revokes a support grant through the API only
     decided_by: platform-runtime support-access/03 (not started)
-  # The Zalo channel: its web card was never built, and the channel goes.
-  - what: "* /api/v1/zalo/*"
-    kind: gap
-    why: the client methods exist and no page links a person's Zalo
-    decided_by: owner, 2026-12-08 (every chat channel removed; Teams later)
 
 # --- web pages vs the links that lead to them --------------------------------
 web_pages_linked: []
@@ -113,10 +108,6 @@ compose_env_read:
     kind: gap
     why: forwarded to the API, and no API code connects as dw_agent_ro
     decided_by: owner to decide
-  - what: api:TELEGRAM_BOT_TOKEN
-    kind: gap
-    why: no Telegram channel exists; the variable is left from an earlier one
-    decided_by: owner, 2026-12-08 (every chat channel removed; Teams later)
 
 # --- scopes code asks for vs scopes the migrated roles hold -------------------
 scopes_held:

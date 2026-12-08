@@ -1,5 +1,6 @@
 ---
-status: Accepted
+status: Withdrawn
+withdrawn: 2026-12-08
 date: 2026-10-07
 source:
     - ../../db/migrations/versions/5a25154e0296_platform_channel_deliveries.py
@@ -7,6 +8,13 @@ source:
     - ../../apps/worker/src/dw_worker/consumers/channel_delivery.py # the lane, compose, backoff
     - ../../packages/python/dw_connectors/src/dw_connectors/ports.py # ChatSenderPort, ChatRecipientUnreachableError
 ---
+
+> **Withdrawn.** 2026-12-08, the owner: the platform carries no chat channel;
+> Zalo was removed, and Teams is the next one when it is built.
+> No channel queues into the outbox, so `platform.channel_deliveries` and its
+> lanes went too (migration `317c07929725`): a seam nobody writes is not kept.
+> The next channel (Teams) declares its own delivery, and may take this
+> design back as it stands.
 
 # 0006. Notifications reach a chat channel through a provider-neutral outbox, `platform.channel_deliveries`
 

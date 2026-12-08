@@ -191,7 +191,7 @@ account numbers) are masked in the support context.
   whole); the activity log; previews of uploaded files that carry prices (a
   quotation attached to a case, for example); previews and exports of
   generated documents;
-  search and the command palette; toasts, notifications, email and Zalo cards;
+  search and the command palette; toasts, notifications, email and chat cards;
   page title, URL and query string, export file name, `aria-label`; analytics,
   logs, traces, errors.
 - **Derived leaks:** a sort by price, a bar's length, a share of total value, a
@@ -351,7 +351,7 @@ will be lost?
   responds within 100 ms.
 - **Links:** every view a person would send to a colleague has its own URL (the
   workspace, the tab, the filters, the open item). A link from a notification or
-  a Zalo or email card opens that item after sign-in, or says why it cannot.
+  a chat or email card opens that item after sign-in, or says why it cannot.
   Back restores the filter and scroll. `<title>` names the record and the tab.
   The identifying cell is a real link that opens in a new tab; a control inside
   a row never also opens the row.

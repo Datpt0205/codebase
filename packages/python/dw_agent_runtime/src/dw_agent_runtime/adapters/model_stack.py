@@ -2,7 +2,7 @@
 recorders.
 
 The API calls models in its requests and runs; the worker calls them in lanes no
-request ever touched (the Zalo poll lane reads a chat message with one). Both
+request ever touched. Both
 must spend against the same per-run ceiling, record into the same daily spend
 guard, and refuse once the tenant's plan day is spent. Two builders agree only
 until one of them is edited, so there is one — the same reason

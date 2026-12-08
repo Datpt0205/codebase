@@ -204,8 +204,6 @@ class SqlMembershipLookup:
                     sa.select(tables.external_identities.c.user_id).where(
                         tables.external_identities.c.issuer == issuer,
                         tables.external_identities.c.subject == subject,
-                        # A linked chat is where to send, not who is signing in.
-                        tables.external_identities.c.provider.not_in(tables.CHANNEL_LINK_PROVIDERS),
                     )
                 )
             )
@@ -215,38 +213,4 @@ class SqlMembershipLookup:
                 tables.memberships.c.user_id.in_(candidate_users),
                 tenant_id,
                 workspace_id,
-            )
-
-    async def find_linked_access(
-        self,
-        user_id: UUID,
-        tenant_id: UUID,
-        workspace_id: UUID,
-        ceiling: frozenset[str],
-    ) -> MembershipAccess | None:
-        """The access a person who wrote through a linked chat holds, cut to ``ceiling``.
-
-        Keyed by ``user_id`` — resolved from the chat's link row — and never by
-        ``issuer``/``subject``: a linked chat is a delivery address, and
-        ``find_access`` keeps refusing to resolve one (``CHANNEL_LINK_PROVIDERS``).
-        The transaction binds ``app.principal_id`` to that user, the setting the
-        baseline's ``memberships_self_select`` answers "my memberships" with, and
-        ``app.tenant_id`` to the tenant the person's own membership or choice
-        named, so the tenant row and its entitlement are readable. Both with
-        ``is_local`` true, so a pooled connection carries neither onward.
-
-        None — refused — when the membership is gone, the tenant is locked or
-        has no plan, exactly as for sign-in. Scopes are the membership's
-        effective scopes intersected with ``ceiling``, and no role is carried.
-        """
-        async with self.session_factory() as session, session.begin():
-            await session.execute(
-                _SET_LINKED_CONTEXT, {"principal_id": str(user_id), "tenant_id": str(tenant_id)}
-            )
-            return await _access_in(
-                session,
-                tables.memberships.c.user_id == user_id,
-                tenant_id,
-                workspace_id,
-                ceiling,
             )

@@ -89,17 +89,10 @@ services:
     environment:
       DW_API_OIDC_ISSUER_URL: https://${DW_AUTH_HOST:?}/realms/dw
       DW_API_CORS_ORIGINS: '["https://${DW_WEB_HOST:?}"]'
-      DW_API_PUBLIC_BASE_URL: https://${DW_API_HOST:?}
-      DW_PUBLIC_WEB_URL: https://${DW_WEB_HOST:?}
       # uvicorn reads X-Forwarded-For/-Proto only from these addresses; its
       # default is the loopback, which behind Caddy means every request looks
       # like it came from Caddy and the per-IP rate limit is one shared bucket.
       FORWARDED_ALLOW_IPS: ${DW_PROXY_CADDY_IP:-172.30.250.2}
-
-  worker:
-    environment:
-      # Links in notifications point at the web host.
-      DW_PUBLIC_WEB_URL: https://${DW_WEB_HOST:?}
 
   keycloak:
     networks: [dw-proxy]

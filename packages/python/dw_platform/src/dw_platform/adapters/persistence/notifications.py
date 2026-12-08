@@ -21,8 +21,7 @@ from dw_platform.application.access_context import AccessContext
 from dw_platform.application.notifications import Inbox, Notification
 
 _n = tables.notifications
-# The one door into `platform.notifications`; the Zalo link store calls it inside
-# its own transaction, so a link and the message about it commit together.
+# The one door into `platform.notifications`.
 DELIVER_NOTIFICATION = sa.text(
     "SELECT platform.deliver_notification("
     "CAST(:workspace_id AS uuid), CAST(:recipients AS uuid[]), :source_key, :title, :body, :link)"

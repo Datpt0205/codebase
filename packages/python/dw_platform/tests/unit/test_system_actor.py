@@ -35,7 +35,7 @@ def test_a_lane_is_always_the_same_actor_and_no_other_lane_is() -> None:
 
 def test_a_lane_actor_can_never_be_a_users_id() -> None:
     # Users are minted by uuid4; a name-based uuid5 cannot equal one.
-    assert system_actor("channel_delivery").value.version == 5
+    assert system_actor("outbox").value.version == 5
 
 
 @pytest.mark.parametrize("lane", ["", "Retention", "system:retention", "a b", "x-y"])

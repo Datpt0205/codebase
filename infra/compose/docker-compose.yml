@@ -263,19 +263,6 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
       DW_TASK_CONNECTOR: ${DW_TASK_CONNECTOR:-mock}
-      DW_PUBLIC_WEB_URL: ${DW_PUBLIC_WEB_URL:-http://localhost:3000}
-      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
-      # Zalo self-link (channels Z1): /api/v1/zalo/* is mounted
-      # only when both the bot token and the link secret are set. The webhook
-      # (channels Z3) only with ZALO_UPDATES_MODE=webhook and the secret set;
-      # the worker reads the same mode, so one bot has one reader.
-      ZALO_BOT_TOKEN: ${ZALO_BOT_TOKEN:-}
-      ZALO_WEBHOOK_SECRET: ${ZALO_WEBHOOK_SECRET:-}
-      ZALO_UPDATES_MODE: ${ZALO_UPDATES_MODE:-poll}
-      DW_API_PUBLIC_BASE_URL: ${DW_API_PUBLIC_BASE_URL:-}
-      ZALO_LINK_SECRET: ${ZALO_LINK_SECRET:-}
-      DW_APPROVAL_CODE_SECRET: ${DW_APPROVAL_CODE_SECRET:-}
-      ZALO_BOT_LINK: ${ZALO_BOT_LINK:-}
       QDRANT_URL: http://qdrant:6333
       QDRANT_COLLECTION: ${QDRANT_COLLECTION:-dw_knowledge}
       REDIS_URL: redis://valkey:6379/0
@@ -451,19 +438,6 @@ services:
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
-      DW_PUBLIC_WEB_URL: ${DW_PUBLIC_WEB_URL:-http://localhost:3000}
-      # Zalo self-link: the `zalo_link_poll` lane runs only with the token,
-      # the link secret (the api's value) and ZALO_UPDATES_MODE=poll; the
-      # `zalo_webhook_drain` lane with the same two and =webhook. The webhook
-      # secret is the api's alone: nothing here reads it.
-      ZALO_BOT_TOKEN: ${ZALO_BOT_TOKEN:-}
-      ZALO_LINK_SECRET: ${ZALO_LINK_SECRET:-}
-      DW_APPROVAL_CODE_SECRET: ${DW_APPROVAL_CODE_SECRET:-}
-      ZALO_BOT_LINK: ${ZALO_BOT_LINK:-}
-      ZALO_UPDATES_MODE: ${ZALO_UPDATES_MODE:-poll}
-      DW_PRODUCT_NAME: ${DW_PRODUCT_NAME:-Digital Worker}
-      # The `channel_delivery` lane: notifications to linked Zalo chats.
-      DW_WORKER_CHANNEL_DELIVERY_INTERVAL_SECONDS: ${DW_WORKER_CHANNEL_DELIVERY_INTERVAL_SECONDS:-30}
     networks: [dw-internal, dw-edge]
     depends_on:
       migrate:

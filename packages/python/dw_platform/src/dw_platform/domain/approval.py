@@ -31,7 +31,7 @@ def decided_event_type(approval_type: str) -> str:
 
 def approval_link(approval_id: uuid.UUID, workspace_id: uuid.UUID) -> str:
     """The portal page of one approval, relative to the web app, for a
-    notification's `link` (and so for the Zalo message Z2 sends from it).
+    notification's `link`.
 
     The workspace rides along so the page can switch to it after sign-in when
     the viewer's last workspace was another one; the page still checks the
@@ -65,7 +65,8 @@ class ApprovalDecision:
     outcome: DecisionOutcome
     comment: str
     decided_at: datetime
-    # Where the decision was made: `web`, or `zalo` after a portal view (ADR 0007).
+    # Where the decision was made: `web` (a `zalo` row predates 2026-12-08,
+    # when the chat channel was removed).
     channel: str = "web"
 
 

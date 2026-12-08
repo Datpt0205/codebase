@@ -1,5 +1,6 @@
 ---
-status: Accepted
+status: Withdrawn
+withdrawn: 2026-12-08
 date: 2026-10-07
 source:
     - ../../apps/api/src/dw_api/routes/v1/zalo.py # the webhook route
@@ -9,6 +10,11 @@ source:
     - ../../db/migrations/versions/395acbcad324_platform_channel_inbound_updates.py
     - ../../scripts/zalo_webhook.py
 ---
+
+> **Withdrawn.** 2026-12-08, the owner: the platform carries no chat channel;
+> Zalo was removed, and Teams is the next one when it is built.
+> No bot polls and no webhook is mounted; the queue table went with it
+> (migration `317c07929725`). Kept as the record.
 
 # 0008. Chat updates arrive by polling on a developer machine and by webhook when hosted; one bot has one reader
 
