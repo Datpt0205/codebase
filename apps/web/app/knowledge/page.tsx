@@ -30,6 +30,7 @@ import { formatDateTime } from "../../lib/dates";
 import { errorMessage } from "../../lib/error-message";
 import { apiClient } from "../../lib/session";
 import { useCachedPages } from "../../lib/use-cached-pages";
+import { useFillHeight } from "../../lib/use-fill-height";
 
 // The ingest job is polled rather than pushed: the worker picks it off a queue
 // and a parse takes seconds, not milliseconds. Five minutes at this interval is
@@ -39,7 +40,7 @@ const POLL_ATTEMPTS = 150;
 
 const JOB_STATUS: Record<string, { label: string; color: string }> = {
   queued: { label: "Đang chờ", color: "default" },
-  running: { label: "Đang xử lý", color: "processing" },
+  processing: { label: "Đang xử lý", color: "processing" },
   done: { label: "Xong", color: "success" },
   failed: { label: "Lỗi", color: "error" },
 };
@@ -50,7 +51,8 @@ const SCOPE: Record<string, { label: string; color: string }> = {
 };
 
 export default function KnowledgePage() {
-  const { hasScope, hasRole } = useAuth();
+  const fill = useFillHeight();
+  const { hasScope } = useAuth();
   const { modal } = App.useApp();
   // Jobs this browser started. The API exposes a job by id, not a list, so the
   // page follows the ones it queued rather than inventing a history it cannot
@@ -65,9 +67,9 @@ export default function KnowledgePage() {
   const [scope, setScope] = useState<"tenant" | "global">("tenant");
 
   const canWrite = hasScope("knowledge.write");
-  // Publishing across tenants is a platform-admin act; the API refuses it from
-  // anyone else, so the option is offered to exactly the same set.
-  const canPublishGlobal = hasRole("platform_admin");
+  // Publishing across tenants takes the scope the route, the job queue and the
+  // gateway ask for (held by the platform admin); the option follows it.
+  const canPublishGlobal = hasScope("knowledge.publish_global");
 
   const {
     items: documents,
@@ -190,7 +192,8 @@ export default function KnowledgePage() {
               rowKey="document_id"
               size="small"
               pagination={false}
-              scroll={{ x: "max-content" }}
+              ref={fill.tableRef}
+              scroll={{ x: "max-content", y: fill.y }}
               dataSource={documents}
               columns={[
                 { title: "Tiêu đề", dataIndex: "title" },

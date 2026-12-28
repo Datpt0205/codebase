@@ -23,15 +23,24 @@ vi.mock("../../../lib/approvals/registry", async (importOriginal) => {
 
 vi.mock("../../../lib/auth/auth-context", () => ({
   useAuth: () => ({
-    active: { workspaceId: crypto.randomUUID() },
+    // One id for every render: a new one each render changes the cached
+    // list's key, which reloads it, which renders again, without end.
+    active: { workspaceId: "w-inbox" },
     hasScope: (scope: string) =>
       ["approvals.read", "approvals.decide"].includes(scope),
   }),
 }));
 
 const listApprovals = vi.fn();
+const listDecidedApprovals = vi.fn(() =>
+  Promise.resolve({ items: [] as Approval[], next_cursor: null }),
+);
 vi.mock("../../../lib/session", () => ({
-  apiClient: () => ({ listApprovals, decideApproval: vi.fn() }),
+  apiClient: () => ({
+    listApprovals,
+    listDecidedApprovals,
+    decideApproval: vi.fn(),
+  }),
 }));
 
 import ApprovalsPage from "../page";
@@ -55,6 +64,10 @@ function approval(id: string, approval_type: string): Approval {
     required_scope: null,
     can_decide: true,
     requested_by_me: false,
+    refused_as_maker: false,
+    nominee_name: null,
+    nominated_to_me: false,
+    hand_over_refusal: "not_a_decider",
   };
 }
 

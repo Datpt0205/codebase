@@ -21,24 +21,39 @@
       "checksum": "f7cd2b502af52c5a650162e7392e1ee3b3b841387f44e6726afaf7bad67fe5f7",
       "copy_id": "platform.runtime",
       "version": "1.6.0"
+    },
+    {
+      "checksum": "b039c601f22287e8392074230783b2e64ba9d30f5077c1f3f6bbf81bbadc6fc8",
+      "copy_id": "platform.runtime",
+      "version": "1.7.0"
     }
   ],
   "eval_datasets": [
     {
-      "checksum": "2c3569c4af18d9543cbb0223b5dd1c59bf2e4932260ec193975baa1ac38d9d9d",
+      "checksum": "39a0a0fd9dc4cbe58c7db7984089d83b500ed967eaada3814f883ed244ebb351",
       "dataset_id": "platform_smoke",
-      "version": "1.2.0"
+      "version": "1.3.0"
     }
   ],
-  "git_sha": "a5c142541297f807549b7424786250ac0a65d77f",
+  "git_sha": "e801df16e2205e879cc176c7e396516b9e4b96b4",
   "knowledge_index_version": "2026-07-25.structure-1",
   "memory_policy_version": "2.0.0",
   "platform_version": "0.1.0",
   "policies": [
     {
+      "checksum": "d61c4b2ac747a823268cf444fb53e92c00458947ea31bb53b8e0debbb02723e9",
+      "policy_id": "approval_followups",
+      "version": "1.0.0"
+    },
+    {
       "checksum": "bbebba26b5708933b6f8ab5c43a08f57d4c6ef595e09afb1a9422df0b7d6b49c",
       "policy_id": "attachment_ingest",
       "version": "1.1.0"
+    },
+    {
+      "checksum": "a5ebfd99a4ee5a4541460c9b2d5a4c2843e3f3bb0bcb143bf3ed0e31a65a0477",
+      "policy_id": "mail_watch",
+      "version": "1.0.0"
     },
     {
       "checksum": "92b041fa9bf1b7555854ff4c45daad2a6c9dbb77155fecc8bf1afb154bc5b1a9",
@@ -46,12 +61,32 @@
       "version": "1.8.0"
     },
     {
+      "checksum": "f344d34aada19687bd3f715f37b2f40a88717273588b13f9b7b219a06ecdb941",
+      "policy_id": "retention",
+      "version": "1.9.0"
+    },
+    {
       "checksum": "6cd61b8265d8ce82fdd5047dbec29a09cf5ce6b705226bb97fc24b7e19bf3be5",
       "policy_id": "worker_runs",
       "version": "1.0.0"
+    },
+    {
+      "checksum": "d4f3db2622eb2487312252d4a6e46cf5db5edace197d376eb06ec02f8b0ee1e1",
+      "policy_id": "worker_runs",
+      "version": "1.1.0"
     }
   ],
   "prompt_bundles": [
+    {
+      "checksum": "05413762c1a8ba84fead561d43a05de60cc6c047579ca55876d1e9f6cd1b655d",
+      "prompt_id": "platform.context_summary",
+      "version": "1.0.0"
+    },
+    {
+      "checksum": "ab6c39b54d7f81c4974600a8ef1acaa4b7d0d029a048b986db7113f553cae24f",
+      "prompt_id": "platform.context_summary_update",
+      "version": "1.0.0"
+    },
     {
       "checksum": "b5dee5fc2c33cf58c88dad2853961f1aae2372dafb70080158098a45fb57a042",
       "prompt_id": "platform.untrusted_demo",

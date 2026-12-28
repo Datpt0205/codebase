@@ -34,7 +34,7 @@ CONFIGS = Path(__file__).resolve().parents[5] / "configs" / "copy"
 COPY_WITH_FRAME = load_runtime_copy(CONFIGS / "runtime@1.5.0.yaml")
 COPY_WITHOUT_FRAME = load_runtime_copy(CONFIGS / "runtime@1.3.0.yaml")
 
-WORKER_PROMPT = "Bạn là trợ lý bán hàng của FDX."
+WORKER_PROMPT = "Bạn là trợ lý bán hàng của Alpha."
 NOW = datetime(2026, 9, 18, 9, 0, tzinfo=UTC)
 
 

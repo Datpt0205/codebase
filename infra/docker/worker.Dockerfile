@@ -62,6 +62,8 @@ COPY --from=builder --chown=dw:dw /app/.venv /app/.venv
 # register, which is by design but would be a surprising way to find out.
 COPY --chown=dw:dw configs /app/configs
 COPY --chown=dw:dw evals/fixtures /app/evals/fixtures
+# The release every run is stamped with (`contracts/release/manifest.ref`).
+COPY --chown=dw:dw contracts/release /app/contracts/release
 
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \

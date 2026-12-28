@@ -47,7 +47,7 @@ from dw_kernel.ports import FixedClock, SequentialIdGenerator
 
 pytestmark = pytest.mark.unit
 
-WORKER_PROMPT = "Bạn là trợ lý bán hàng của FDX."
+WORKER_PROMPT = "Bạn là trợ lý bán hàng của Alpha."
 # The worker prompt is a registry artifact, rendered per model call with the
 # variables of that call (today's date, the screen in view).
 PROMPT_ID = "agent_test.worker"

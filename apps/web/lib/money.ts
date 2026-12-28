@@ -1,36 +1,172 @@
 /**
- * The one place an amount of money becomes text, and text becomes an amount.
+ * The one place an amount of money is turned into text for the screen.
  *
- * Vietnamese dong, whole numbers only: `18.450.000.000 đ`, never "₫" and never
- * a locale's guess. Written out rather than left to `Intl`, because the dot as
- * the thousands separator and "đ" after a no-break space are the requirement,
- * not a browser's preference. A context shows money through these functions;
- * it does not format a second way.
+ * Vietnamese grouping everywhere ("18.450.000.000", decimal comma), and the
+ * unit written the way the briefs write it: "đ" after a dong amount, not the
+ * "₫" `Intl`'s currency style prints, and the ISO code after any other
+ * ("USD", "JPY"). The number of decimals shown is the currency's, never fewer
+ * than the amount carries up to that limit: a unit price below a cent (or a
+ * fraction of a yen) is shown, not rounded into a different price.
+ *
+ * A context that quotes another currency adds it here; a currency with no
+ * format does not compile.
  */
+export type Currency = "VND" | "USD" | "JPY";
 
-/** No-break space: "đ" never wraps onto a line of its own. */
+const FORMATS: Record<Currency, { format: Intl.NumberFormat; unit: string }> = {
+  VND: {
+    format: new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }),
+    unit: "đ",
+  },
+  // Up to five decimals: a price per metre needs them (0,40752).
+  USD: {
+    format: new Intl.NumberFormat("vi-VN", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 5,
+    }),
+    unit: "USD",
+  },
+  // The yen has no minor unit; a unit price of cable per metre can still
+  // carry a fraction, which is shown rather than rounded away.
+  JPY: {
+    format: new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }),
+    unit: "JPY",
+  },
+};
+
+/** The currencies this file formats, for whatever lists them. */
+export const CURRENCIES = Object.keys(FORMATS) as Currency[];
+
+/**
+ * A decimal as the API writes it ("1150", "0.6150") or a number. A string
+ * goes to `Intl` as a string, so a long amount is grouped digit for digit
+ * instead of through a float.
+ */
+type Decimal = number | string;
+
+function numeric(value: Decimal): number | `${number}` {
+  return typeof value === "number" ? value : (value.trim() as `${number}`);
+}
+
+/**
+ * "18.450.000.000 đ", "1.234,50 USD", "12.300 JPY". The space before the unit
+ * does not break, so a narrow cell never puts the unit on a line of its own.
+ */
+export function formatMoney(amount: Decimal, currency: Currency): string {
+  const { format, unit } = FORMATS[currency];
+  return `${format.format(numeric(amount) as number)} ${unit}`;
+}
+
+const QUANTITY = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 4 });
+
+/** A quantity, a MOQ, a weight: Vietnamese grouping, decimal comma, no unit. */
+export function formatQuantity(value: Decimal): string {
+  return QUANTITY.format(numeric(value) as number);
+}
+
+const RATE = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 6 });
+
+/** An exchange rate, to the six decimals one is typed with. */
+export function formatRate(value: Decimal): string {
+  return RATE.format(numeric(value) as number);
+}
+
+const SHARE = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
+
+/**
+ * "85%", "87,5%": a share (0..1) as a percentage, a decimal comma and at most
+ * one decimal. A bar, a measurement and an automatic share all read this way.
+ */
+export function formatShare(value: number): string {
+  return `${SHARE.format(value * 100)}%`;
+}
+
+// ------------------------------------------------------------- money input --
+
+/**
+ * What a person typed or pasted into an amount field, as the decimal string
+ * the API takes ("18450000000", "0.615"), or null when it cannot be read
+ * without guessing. Either grouping is read: "18.450.000.000",
+ * "18,450,000,000", "18450000000 đ", and a decimal comma ("12,5") or a dot
+ * decimal ("0.6150"). A lone separator followed by exactly three digits
+ * ("1.150", "1,150") is read the Vietnamese way, as grouping, unless it
+ * starts with 0 ("0.615" is a decimal); anything that
+ * mixes them inconsistently is refused rather than scaled by 1 000.
+ */
+export function parseAmountInput(
+  text: string | null | undefined,
+): string | null {
+  if (text === null || text === undefined) return null;
+  const raw = text.replace(/[^\d.,-]/g, "");
+  if (!/\d/.test(raw) || raw.indexOf("-") > 0) return null;
+  const sign = raw.startsWith("-") ? "-" : "";
+  const body = raw.replace(/^-/, "");
+  const dots = (body.match(/\./g) ?? []).length;
+  const commas = (body.match(/,/g) ?? []).length;
+  let integer: string;
+  let fraction = "";
+  if (dots && commas) {
+    // The separator that comes last is the decimal one; it appears once.
+    const decimal = body.lastIndexOf(".") > body.lastIndexOf(",") ? "." : ",";
+    const group = decimal === "." ? "," : ".";
+    if ((decimal === "." ? dots : commas) !== 1) return null;
+    [integer, fraction] = body.split(decimal) as [string, string];
+    if (!/^\d{1,3}([,.]\d{3})*$/.test(integer) || integer.includes(decimal))
+      return null;
+    integer = integer.split(group).join("");
+  } else if (dots + commas === 0) {
+    integer = body;
+  } else {
+    const separator = dots ? "." : ",";
+    const parts = body.split(separator);
+    // A group never starts with 0: "0.615" is a decimal, "1.150" is grouping.
+    const grouping =
+      parts.length > 2 ||
+      (parts[1]!.length === 3 && /^[1-9]\d{0,2}$/.test(parts[0]!));
+    if (grouping) {
+      if (
+        !parts.slice(1).every((p) => /^\d{3}$/.test(p)) ||
+        !/^[1-9]\d{0,2}$/.test(parts[0]!)
+      )
+        return null;
+      integer = parts.join("");
+    } else {
+      [integer, fraction] = parts as [string, string];
+    }
+  }
+  if (!/^\d+$/.test(integer) || !/^\d*$/.test(fraction)) return null;
+  const digits = integer.replace(/^0+(?=\d)/, "");
+  return `${sign}${digits}${fraction ? `.${fraction}` : ""}`;
+}
+
+/**
+ * What a person typed into a quantity field, as `parseAmountInput` reads it,
+ * when it is above zero; null otherwise. The decimals allowed are the
+ * field's own.
+ */
+export function parsePositiveQuantity(
+  text: string | null | undefined,
+): string | null {
+  const value = parseAmountInput(text);
+  return value === null || value.startsWith("-") || Number(value) <= 0
+    ? null
+    : value;
+}
+
+/** The text an amount field shows for a decimal string: grouped, decimal comma. */
+export function formatAmountInput(
+  value: string | number | null | undefined,
+): string {
+  if (value === null || value === undefined || value === "") return "";
+  const [integer, fraction] = String(value).split(".");
+  const grouped = (integer ?? "").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return fraction !== undefined ? `${grouped},${fraction}` : grouped;
+}
+
+// ------------------------------------------------------- dong, in short --
+
+/** No-break space: the unit never wraps onto a line of its own. */
 const NBSP = " ";
-
-function grouped(amount: number): string {
-  const digits = String(Math.abs(Math.trunc(amount)));
-  const withDots = digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-  return amount < 0 ? `-${withDots}` : withDots;
-}
-
-/** `18.450.000.000 đ`. */
-export function formatMoney(amount: number): string {
-  return `${grouped(amount)}${NBSP}đ`;
-}
-
-/** `18.450.000.000`, for a field that shows "đ" as its own suffix. */
-export function formatMoneyNumber(amount: number): string {
-  return grouped(amount);
-}
-
-/** `1.234`: a count, grouped the same way as money. */
-export function formatCount(n: number): string {
-  return grouped(n);
-}
 
 /**
  * `18,45 tỷ`. Not for a value being compared with a threshold or being
@@ -41,47 +177,7 @@ export function formatMoneyShort(amount: number): string {
   return `${String(billions).replace(".", ",")}${NBSP}tỷ`;
 }
 
-export type ParsedMoney =
-  | { kind: "empty" }
-  | { kind: "ok"; value: number }
-  | { kind: "invalid"; reason: string };
-
-/**
- * An amount a person typed or pasted. Both thousands styles are read
- * (`18.450.000.000`, `18,450,000,000`), with or without "đ" and spaces. A
- * decimal (`1.5`, `1,5`, `12.345,67`) is refused rather than read as a
- * thousand times the amount.
- */
-export function parseMoney(text: string): ParsedMoney {
-  const bare = text.replace(/[\s ]+/g, "").replace(/(đ|₫)$/i, "");
-  if (bare === "") return { kind: "empty" };
-  const whole = /^-?\d+$/.test(bare);
-  const dotted = /^-?\d{1,3}(\.\d{3})+$/.test(bare);
-  const commaed = /^-?\d{1,3}(,\d{3})+$/.test(bare);
-  if (!whole && !dotted && !commaed) {
-    return { kind: "invalid", reason: "Số tiền phải là số nguyên" };
-  }
-  const value = Number(bare.replace(/[.,]/g, ""));
-  if (!Number.isSafeInteger(value)) {
-    return { kind: "invalid", reason: "Số tiền vượt giới hạn" };
-  }
-  return { kind: "ok", value };
-}
-
-/** For antd `InputNumber` (`precision={0}`): shows `18.450.000.000`. */
-export function moneyInputFormatter(
-  value: number | string | undefined,
-): string {
-  if (value === undefined || value === "") return "";
-  const parsed = parseMoney(String(value));
-  return parsed.kind === "ok" ? formatMoneyNumber(parsed.value) : String(value);
-}
-
-/** For antd `InputNumber`: reads what `moneyInputFormatter` shows, or a paste. */
-export function moneyInputParser(text: string | undefined): number {
-  const parsed = parseMoney(text ?? "");
-  return parsed.kind === "ok" ? parsed.value : NaN;
-}
+// ---------------------------------------------------------- bằng chữ --
 
 const DIGITS = [
   "không",

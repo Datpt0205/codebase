@@ -26,10 +26,49 @@ export const approvalSchema = z.object({
    * pass a scope a stamped approval does not let it pass.
    */
   can_decide: z.boolean(),
-  /** The viewer raised this request, so may withdraw it without any scope. */
+  /** The viewer raised this request, so may withdraw it without any scope, unless `refused_as_maker`. */
   requested_by_me: z.boolean(),
+  /**
+   * The viewer made what is decided (its requester, or a maker the raiser
+   * named) on a type that needs a second person: the server refuses them
+   * both decisions, withdrawing included.
+   */
+  refused_as_maker: z.boolean(),
+  /**
+   * Whose turn it is, by name: who it was handed to, or
+   * null. Any holder may still decide it.
+   */
+  nominee_name: z.string().nullable(),
+  /** It was handed to the viewer. */
+  nominated_to_me: z.boolean(),
+  /**
+   * Why the viewer may not hand it to a colleague, or null when they may:
+   * the server's answer, which its `nominate` route enforces.
+   */
+  hand_over_refusal: z
+    .enum(["decided", "maker", "not_a_decider", "type_not_handed_over"])
+    .nullable(),
 });
 export type Approval = z.infer<typeof approvalSchema>;
+
+/** A colleague the approval may be handed to. */
+export const approvalCandidateSchema = z.object({
+  user_id: z.string().uuid(),
+  name: z.string(),
+});
+export type ApprovalCandidate = z.infer<typeof approvalCandidateSchema>;
+
+/**
+ * One person the reminders lane told of an approval
+ * (`GET /approvals/{id}/notices`): reminded as one who may
+ * decide it, or told as one above them. By name; no member's id.
+ */
+export const approvalNoticeSchema = z.object({
+  stage: z.enum(["remind", "escalate"]),
+  recipient_name: z.string(),
+  told_at: z.string(),
+});
+export type ApprovalNotice = z.infer<typeof approvalNoticeSchema>;
 
 export const runSchema = z.object({
   id: z.string().uuid(),

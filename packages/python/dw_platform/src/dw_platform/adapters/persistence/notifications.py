@@ -84,7 +84,7 @@ class SqlNotificationRepository:
     ) -> list[SourcedNotification]:
         """The caller's own notifications whose key starts with ``prefix``,
         delivered since ``since``, newest first: what one sender told them
-        lately (`dw_sales.application.today.FollowupNoticesPort`)."""
+        lately."""
         # The prefix is matched as written: LIKE's own characters escaped.
         literal = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         pattern = f"{literal}%"

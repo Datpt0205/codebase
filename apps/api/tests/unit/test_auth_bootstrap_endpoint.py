@@ -40,7 +40,7 @@ class FakeBootstrap:
                 WorkspaceMembershipView(
                     tenant_id=TENANT,
                     tenant_slug="alpha",
-                    tenant_name="FDX",
+                    tenant_name="Alpha",
                     workspace_id=WORKSPACE,
                     workspace_slug="main",
                     workspace_name="Main workspace",

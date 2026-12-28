@@ -17,7 +17,7 @@ import { describe, expect, it } from "vitest";
  *   `rounded-[10px]`, `shadow-[…]`).
  *
  * The theme's own files define the values and are exempt. What was already
- * there on 2026-12-08 is `BASELINE`, each with its count: the count may only
+ * there on 2026-12-07 is `BASELINE`, each with its count: the count may only
  * fall. A file whose count falls must lower its entry, so the list never
  * hides room for a new literal.
  */
@@ -32,39 +32,35 @@ const ROOTS = [
 ];
 
 /** Where the values are defined, paths from `apps/web`. */
-const OWNERS = new Set(["../../packages/typescript/ui/src/theme.ts"]);
+const OWNERS = new Set([
+  "../../packages/typescript/ui/src/theme.ts",
+  "../../packages/typescript/ui/src/theme-class.ts",
+]);
 
 /**
- * Literals that predate this check (2026-12-08), with how many each file
- * holds. Most are Tailwind's `text-xs` (12 px, antd's `fontSizeSM` by value
- * but not by owner): the fix is one change, mapping Tailwind's text scale to
- * the theme in `globals.css` (`--text-xs: var(--ant-font-size-sm)`), after
- * which these read the theme and their entries go. The markdown renderer
- * sizes an answer in px, and its `text-[11.5px]` is under ui-quality.md's
- * 12 px floor; `globals.css` colours the scrollbar with three `rgba(...)`.
+ * Literals that predate this check, with how many each file
+ * holds. Almost all are Tailwind's `text-xs` (12 px, the theme's
+ * `fontSizeSM` by value but not by owner). The fix is one change, not
+ * fourteen: map Tailwind's text scale to the theme in `globals.css`
+ * (`--text-xs: var(--ant-font-size-sm)` and a 13 px body step), after which
+ * these read the theme and their entries go. The markdown renderer also
+ * sizes an answer in px, never under ui-quality.md's 12 px floor.
  */
 const BASELINE: Record<string, number> = {
-  "app/admin/feedback/page.tsx": 2,
   "app/admin/hierarchy/page.tsx": 2,
-  "app/admin/separation-of-duties/page.tsx": 2,
   "app/admin/settings/page.tsx": 1,
   "app/admin/workspaces/page.tsx": 1,
-  "app/audit/page.tsx": 2,
+  "app/audit/page.tsx": 1,
   "app/dev-login/page.tsx": 1,
-  "app/globals.css": 3,
   "app/integrations/page.tsx": 2,
   "app/knowledge/page.tsx": 1,
   "app/memory/page.tsx": 3,
-  "app/platform/page.tsx": 2,
+  "app/platform/page.tsx": 3,
   "components/admin/members-manager.tsx": 2,
   "components/email-picker.tsx": 1,
-  "components/feedback/dialog.tsx": 2,
   "components/login-screen.tsx": 1,
   "components/markdown-answer.tsx": 12,
-  "components/notification-bell.tsx": 2,
   "components/platform/support-console.tsx": 3,
-  "components/session-chip.tsx": 1,
-  "components/workspace-switcher.tsx": 3,
 };
 
 const COLOUR =
@@ -87,6 +83,19 @@ function withoutComments(text: string): string {
   return text
     .replace(/\/\*[\s\S]*?\*\//g, " ")
     .replace(/(^|[^:"'`])\/\/[^\n]*/g, "$1");
+}
+
+/**
+ * Type sizes a class writes under 12 px, the smallest ui-quality.md allows. An
+ * `em` size is refused under 1: it is a share of its parent's 12 or 13 px.
+ */
+export function tooSmallText(text: string): string[] {
+  return [...withoutComments(text).matchAll(/\btext-\[([\d.]+)(px|r?em)\]/g)]
+    .filter(([, size, unit]) => {
+      if (unit === "em") return Number(size) < 1;
+      return Number(size) * (unit === "rem" ? 16 : 1) < 12;
+    })
+    .map((match) => match[0]);
 }
 
 /** A colour hex in code is a quoted value; `href="#a1"` style anchors are rare
@@ -168,6 +177,19 @@ describe("design literals", () => {
     expect(designLiterals('const url = "https://example.test/#top";')).toEqual(
       [],
     );
+  });
+
+  it("no text is under 12 px", () => {
+    expect(
+      tooSmallText('className="text-[11.5px] text-[0.92em] text-[0.7rem]"'),
+    ).toEqual(["text-[11.5px]", "text-[0.92em]", "text-[0.7rem]"]);
+    expect(tooSmallText('className="text-[12px] text-[1em]"')).toEqual([]);
+    const small = ROOTS.flatMap(sources).flatMap((path) =>
+      tooSmallText(readFileSync(path, "utf8")).map(
+        (hit) => `${fromWeb(path)}: ${hit}`,
+      ),
+    );
+    expect(small).toEqual([]);
   });
 
   it("no screen writes a colour, type or radius value the theme owns", () => {

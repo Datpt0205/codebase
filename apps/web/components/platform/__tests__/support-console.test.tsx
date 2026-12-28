@@ -47,6 +47,25 @@ const REQUEST = {
 
 // antd's Select in jsdom takes seconds under a full parallel run.
 describe("the operators' support console", { timeout: 20_000 }, () => {
+  it("tells the page how many requests wait for a person, for its tab", async () => {
+    listSupportStaff.mockResolvedValue([]);
+    listSupportRequests.mockResolvedValue([
+      REQUEST,
+      { ...REQUEST, grant_id: "g-2", code: "SG-0002" },
+    ]);
+    const onPending = vi.fn();
+    render(
+      <App>
+        <SupportConsole
+          emailOptions={[]}
+          onPickEmail={() => {}}
+          onPending={onPending}
+        />
+      </App>,
+    );
+    await waitFor(() => expect(onPending).toHaveBeenLastCalledWith(2));
+  });
+
   it("assigns a waiting request only to someone on the support team", async () => {
     listSupportStaff.mockResolvedValue([
       {
@@ -68,7 +87,7 @@ describe("the operators' support console", { timeout: 20_000 }, () => {
     });
     render(
       <App>
-        <SupportConsole emailOptions={[]} />
+        <SupportConsole emailOptions={[]} onPickEmail={() => {}} />
       </App>,
     );
 

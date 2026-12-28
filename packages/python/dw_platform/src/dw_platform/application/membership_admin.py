@@ -6,7 +6,7 @@ and *what they may do there*, but is not a super admin. Two rails keep that true
 - Scope: every entry point requires ``platform.members.read`` / ``.write`` —
   an Org Admin has these, a plain member does not, a Platform Admin bypasses.
 - Tenant: the repository runs under the caller's tenant RLS, so a grant lands in
-  the admin's tenant and nowhere else. An Org Admin of FDX cannot touch FIS.
+  the admin's tenant and nowhere else. An Org Admin of Alpha cannot touch Beta.
 
 A third rail stops privilege escalation: only a Platform Admin may grant an
 *administrative* role — one carrying any ``platform.*`` scope (platform_admin,

@@ -1,19 +1,29 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
+  Alert,
   App,
+  Badge,
   Button,
   Card,
   Flex,
+  Form,
   Input,
+  Modal,
+  Select,
+  Switch,
   Table,
+  Tabs,
   Tag,
+  Tooltip,
   Typography,
   theme,
 } from "antd";
 import {
   BankOutlined,
+  CheckCircleOutlined,
   DeleteOutlined,
   EditOutlined,
   LockOutlined,
@@ -23,17 +33,26 @@ import {
 } from "@ant-design/icons";
 import type {
   PlatformOperator,
+  PlatformPlan,
   PlatformTenant,
   PlatformUserRef,
+  ServedWorkspace,
 } from "@dw/api-client";
 import { PageHeader, RegionState } from "@dw/ui";
 import { apiClient } from "../../lib/session";
 import { useAuth } from "../../lib/auth/auth-context";
 import { errorMessage } from "../../lib/error-message";
+import { formatQuantity } from "../../lib/money";
 import { slugify } from "../../lib/slug";
 import { tenantStatus } from "../../lib/tenant-status";
+import { useLoaded } from "../../lib/use-loaded";
 import { EmailPicker, type EmailOption } from "../../components/email-picker";
+import { LoadError } from "../../components/load-error";
 import { SupportConsole } from "../../components/platform/support-console";
+import {
+  OffboardingDialog,
+  StartOffboardingDialog,
+} from "../../components/platform/offboarding-dialog";
 
 export default function PlatformPage() {
   const { isPlatformOperator } = useAuth();
@@ -50,79 +69,186 @@ export default function PlatformPage() {
   return <PlatformConsole />;
 }
 
+/** The companies, and which one DW serves: the first one created,
+ * or the one an operator switched to here. Nothing of it goes to IT or to
+ * .env. Read as one: a list that cannot say which is served would offer to
+ * lock it. */
+async function readCompanies(): Promise<{
+  tenants: PlatformTenant[];
+  served: ServedWorkspace | null;
+}> {
+  const [tenants, served] = await Promise.all([
+    apiClient().listTenants(),
+    apiClient().getServedWorkspace(),
+  ]);
+  return { tenants, served };
+}
+const readOperators = () => apiClient().listOperators();
+
 function PlatformConsole() {
-  const { message } = App.useApp();
-  const [tenants, setTenants] = useState<PlatformTenant[] | null>(null);
-  const [operators, setOperators] = useState<PlatformOperator[] | null>(null);
+  const companies = useLoaded(readCompanies);
+  const operators = useLoaded(readOperators);
+  const loadTenants = () => void companies.reload();
   const [users, setUsers] = useState<PlatformUserRef[]>([]);
   const emailOptions: EmailOption[] = users.map((u) => ({
     email: u.email ?? "",
     display_name: u.display_name,
   }));
 
-  const loadTenants = useCallback(() => {
-    apiClient()
-      .listTenants()
-      .then(setTenants)
-      .catch((error) => {
-        setTenants([]);
-        message.error(errorMessage(error));
-      });
-  }, [message]);
-  const loadOperators = useCallback(() => {
-    apiClient()
-      .listOperators()
-      .then(setOperators)
-      .catch(() => setOperators([]));
-  }, []);
-
-  useEffect(() => {
-    loadTenants();
-    loadOperators();
-    // The email pickers; a failure just leaves them empty, boxes still typeable.
+  // The email pickers, read again as one opens: someone who signed in since
+  // the page loaded is there. A failure keeps what was read, boxes typeable.
+  const loadUsers = useCallback(() => {
     apiClient()
       .listPlatformUsers()
       .then(setUsers)
-      .catch(() => setUsers([]));
-  }, [loadTenants, loadOperators]);
+      .catch(() => {});
+  }, []);
+  useEffect(loadUsers, [loadUsers]);
+
+  const [creating, setCreating] = useState(false);
+  const [pending, setPending] = useState(0);
+  // The tab is in the URL, so a link can name it and Back restores it.
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const tab = params.get("tab") ?? "tenants";
+  const setTab = (next: string) =>
+    router.replace(next === "tenants" ? pathname : `${pathname}?tab=${next}`);
 
   return (
-    <div className="mx-auto max-w-5xl">
+    <div className="mx-auto max-w-6xl">
       <PageHeader
         icon={<BankOutlined />}
         title="Nền tảng"
-        subtitle="Công ty, quản trị viên công ty và người vận hành nền tảng. Người vận hành không đọc dữ liệu nghiệp vụ của công ty nào."
+        subtitle="Công ty, người vận hành và hỗ trợ khách. Người vận hành không đọc dữ liệu nghiệp vụ của công ty nào."
+        actions={
+          <Button
+            type="primary"
+            icon={<PlusOutlined aria-hidden />}
+            onClick={() => setCreating(true)}
+          >
+            Công ty mới
+          </Button>
+        }
       />
-      <Flex vertical gap="middle">
-        <CreateTenantCard onCreated={loadTenants} />
-        <TenantsCard
-          tenants={tenants}
-          emailOptions={emailOptions}
-          onChanged={loadTenants}
-        />
-        <OperatorsCard
-          operators={operators}
-          emailOptions={emailOptions}
-          onChanged={loadOperators}
-        />
-        <SupportConsole emailOptions={emailOptions} />
-      </Flex>
+      <CreateTenantDialog
+        open={creating}
+        onClose={() => setCreating(false)}
+        onCreated={loadTenants}
+      />
+      <Tabs
+        activeKey={tab}
+        onChange={setTab}
+        items={[
+          {
+            key: "tenants",
+            label: "Công ty",
+            children: (
+              <TenantsCard
+                tenants={companies.data?.tenants ?? null}
+                loadError={companies.error}
+                servedTenantId={companies.data?.served?.tenant_id ?? null}
+                emailOptions={emailOptions}
+                onPickEmail={loadUsers}
+                onChanged={loadTenants}
+              />
+            ),
+          },
+          {
+            key: "operators",
+            label: "Người vận hành",
+            children: (
+              <OperatorsCard
+                operators={operators.data}
+                loadError={operators.error}
+                emailOptions={emailOptions}
+                onPickEmail={loadUsers}
+                onChanged={() => void operators.reload()}
+              />
+            ),
+          },
+          {
+            key: "support",
+            label: (
+              <Flex align="center" gap={6}>
+                Hỗ trợ khách
+                {pending > 0 && (
+                  <Badge
+                    count={pending}
+                    aria-label={`${pending} yêu cầu chờ giao người`}
+                  />
+                )}
+              </Flex>
+            ),
+            // Mounted at once, so the tab counts the waiting requests before
+            // anyone opens it.
+            forceRender: true,
+            children: (
+              <Flex vertical gap="middle">
+                <SupportConsole
+                  emailOptions={emailOptions}
+                  onPickEmail={loadUsers}
+                  onPending={setPending}
+                />
+              </Flex>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }
 
-function CreateTenantCard({ onCreated }: { onCreated: () => void }) {
+const DEFAULT_PLAN = "professional";
+
+/** A plan by what it lets the company do, its name after. */
+function planLabel(plan: PlatformPlan): string {
+  return plan.runs_per_day === null
+    ? "Không giới hạn"
+    : `${formatQuantity(plan.runs_per_day)} lượt mỗi ngày (${plan.name})`;
+}
+
+function CreateTenantDialog({
+  open,
+  onClose,
+  onCreated,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onCreated: () => void;
+}) {
   const { message } = App.useApp();
   const [slug, setSlug] = useState("");
   const [slugEdited, setSlugEdited] = useState(false);
   const [name, setName] = useState("");
-  // Plans are not enforced yet (basic/pro/enterprise behave the same), so the
-  // picker is hidden and every new tenant gets the default plan silently.
-  const planId = "professional";
+  // The plan's daily run limit is enforced from the first run, so whoever
+  // makes the company sees it and picks it (spec NT-16).
+  const [plans, setPlans] = useState<PlatformPlan[] | null>(null);
+  const [plansError, setPlansError] = useState<unknown>(null);
+  const [planId, setPlanId] = useState(DEFAULT_PLAN);
+  const loadPlans = useCallback(() => {
+    apiClient()
+      .listPlatformPlans()
+      .then((found) => {
+        setPlans(found);
+        setPlansError(null);
+      })
+      .catch(setPlansError);
+  }, []);
+  useEffect(() => {
+    if (open) loadPlans();
+  }, [open, loadPlans]);
   const [busy, setBusy] = useState(false);
 
+  const reset = () => {
+    setSlug("");
+    setName("");
+    setSlugEdited(false);
+    setPlanId(DEFAULT_PLAN);
+  };
+
   const submit = async () => {
-    if (!slug.trim() || !name.trim()) return;
+    if (!slug.trim() || !name.trim() || plans === null) return;
     setBusy(true);
     try {
       await apiClient().createTenant({
@@ -131,9 +257,8 @@ function CreateTenantCard({ onCreated }: { onCreated: () => void }) {
         planId,
       });
       message.success(`Đã tạo công ty “${name.trim()}”.`);
-      setSlug("");
-      setName("");
-      setSlugEdited(false);
+      reset();
+      onClose();
       onCreated();
     } catch (error) {
       message.error(errorMessage(error));
@@ -143,16 +268,30 @@ function CreateTenantCard({ onCreated }: { onCreated: () => void }) {
   };
 
   return (
-    <Card title="Công ty mới">
+    <Modal
+      open={open}
+      title="Công ty mới"
+      okText="Tạo"
+      cancelText="Hủy"
+      confirmLoading={busy}
+      okButtonProps={{
+        disabled: !slug.trim() || !name.trim() || plans === null,
+      }}
+      onOk={() => void submit()}
+      onCancel={() => {
+        reset();
+        onClose();
+      }}
+      destroyOnHidden
+    >
       <Typography.Paragraph type="secondary">
-        Tạo công ty kèm workspace mặc định “main” và một gói dịch vụ.
+        Kèm không gian làm việc “main”. Công ty đầu tiên tự được DW phục vụ.
       </Typography.Paragraph>
-      <Flex wrap align="end" gap="middle">
-        <Flex vertical gap={4}>
-          <label htmlFor="tenant-name">Tên</label>
+      <Form layout="vertical" onFinish={() => void submit()}>
+        <Form.Item label="Tên" htmlFor="tenant-name">
           <Input
             id="tenant-name"
-            className="w-56"
+            autoFocus
             placeholder="Công ty ABC"
             value={name}
             onChange={(e) => {
@@ -160,12 +299,10 @@ function CreateTenantCard({ onCreated }: { onCreated: () => void }) {
               if (!slugEdited) setSlug(slugify(e.target.value));
             }}
           />
-        </Flex>
-        <Flex vertical gap={4}>
-          <label htmlFor="tenant-slug">Mã</label>
+        </Form.Item>
+        <Form.Item label="Mã" htmlFor="tenant-slug">
           <Input
             id="tenant-slug"
-            className="w-40"
             placeholder="abc"
             value={slug}
             onChange={(e) => {
@@ -173,46 +310,237 @@ function CreateTenantCard({ onCreated }: { onCreated: () => void }) {
               setSlugEdited(true);
             }}
           />
-        </Flex>
-        <Button
-          type="primary"
-          icon={<PlusOutlined aria-hidden />}
-          loading={busy}
-          disabled={!slug.trim() || !name.trim()}
-          onClick={() => void submit()}
+        </Form.Item>
+        <Form.Item
+          label="Gói: số lượt DW chạy mỗi ngày"
+          htmlFor="tenant-plan"
+          className="mb-0"
         >
-          Tạo
-        </Button>
-      </Flex>
-    </Card>
+          {plansError != null ? (
+            <LoadError error={plansError} onRetry={loadPlans} compact />
+          ) : (
+            <Select
+              id="tenant-plan"
+              loading={plans === null}
+              value={plans === null ? undefined : planId}
+              onChange={setPlanId}
+              options={(plans ?? []).map((plan) => ({
+                value: plan.plan_id,
+                label: planLabel(plan),
+              }))}
+            />
+          )}
+        </Form.Item>
+      </Form>
+    </Modal>
+  );
+}
+
+const LAST_ADMIN =
+  "Công ty đang hoạt động cần ít nhất một quản trị viên: giao người khác trước rồi mới gỡ người này.";
+
+/**
+ * A company's org admins: who they are, removing one (the operator's, since
+ * inside the company only a Platform Admin can, and a deployment may have none), and
+ * giving the role to someone who has signed in. The server refuses the last
+ * admin of an active company too; the disabled button only says so first.
+ */
+function OrgAdminsDialog({
+  tenant,
+  emailOptions,
+  onPickEmail,
+  onClose,
+  onChanged,
+}: {
+  tenant: PlatformTenant | null;
+  emailOptions: EmailOption[];
+  /** An email box opened: the accounts are read again. */
+  onPickEmail: () => void;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const { message, modal } = App.useApp();
+  const [admins, setAdmins] = useState<PlatformUserRef[] | null>(null);
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const tenantId = tenant?.id ?? null;
+
+  const load = useCallback(async () => {
+    if (!tenantId) return;
+    try {
+      setAdmins(await apiClient().listOrgAdmins(tenantId));
+      setLoadError(null);
+    } catch (error) {
+      setAdmins(null);
+      setLoadError(error);
+    }
+  }, [tenantId]);
+
+  useEffect(() => {
+    setAdmins(null);
+    setEmail("");
+    void load();
+  }, [load]);
+
+  const lastOne =
+    tenant?.status === "active" && admins !== null && admins.length <= 1
+      ? LAST_ADMIN
+      : null;
+
+  const assign = async () => {
+    if (!tenant || !email.trim()) return;
+    setBusy(true);
+    try {
+      const ref = await apiClient().assignOrgAdmin(tenant.id, email.trim());
+      message.success(`${ref.display_name} đã là quản trị viên công ty.`);
+      setEmail("");
+      await load();
+      onChanged();
+    } catch (error) {
+      message.error(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = (admin: PlatformUserRef) => {
+    if (!tenant) return;
+    modal.confirm({
+      title: `Gỡ quyền quản trị của ${admin.display_name}?`,
+      content: `${admin.display_name}${admin.email ? ` (${admin.email})` : ""} sẽ không còn quản trị “${tenant.name}”. Các vai khác của người này giữ nguyên.`,
+      okText: "Gỡ quyền quản trị",
+      okButtonProps: { danger: true },
+      cancelText: "Hủy",
+      autoFocusButton: "cancel",
+      onOk: async () => {
+        try {
+          await apiClient().removeOrgAdmin(tenant.id, admin.user_id);
+          message.success(
+            `${admin.display_name} không còn là quản trị viên công ty.`,
+          );
+          await load();
+          onChanged();
+        } catch (error) {
+          message.error(errorMessage(error));
+        }
+      },
+    });
+  };
+
+  return (
+    <Modal
+      open={tenant !== null}
+      title={`Quản trị viên của “${tenant?.name ?? ""}”`}
+      okText="Giao"
+      cancelText="Đóng"
+      confirmLoading={busy}
+      okButtonProps={{ disabled: !email.trim() }}
+      onOk={() => void assign()}
+      onCancel={onClose}
+      destroyOnHidden
+    >
+      {loadError != null ? (
+        <Alert type="error" showIcon title={errorMessage(loadError)} />
+      ) : admins === null ? (
+        <RegionState kind="loading" compact />
+      ) : admins.length === 0 ? (
+        <Typography.Paragraph>
+          Công ty chưa có quản trị viên.
+        </Typography.Paragraph>
+      ) : (
+        <ul
+          className="m-0 mb-4 list-none p-0"
+          aria-label="Quản trị viên hiện có"
+        >
+          {admins.map((admin) => (
+            <li key={admin.user_id} className="py-1.5">
+              <Flex justify="space-between" align="center" gap="small">
+                <div className="min-w-0">
+                  <Typography.Text strong className="block">
+                    {admin.display_name}
+                  </Typography.Text>
+                  <Typography.Text type="secondary" className="text-xs">
+                    {admin.email ?? "—"}
+                  </Typography.Text>
+                </div>
+                <Tooltip title={lastOne}>
+                  <span className="inline-block">
+                    <Button
+                      size="small"
+                      danger
+                      icon={<DeleteOutlined aria-hidden />}
+                      aria-label={`Gỡ quyền quản trị của ${admin.display_name}`}
+                      disabled={lastOne !== null}
+                      onClick={() => remove(admin)}
+                    >
+                      Gỡ
+                    </Button>
+                  </span>
+                </Tooltip>
+              </Flex>
+            </li>
+          ))}
+        </ul>
+      )}
+      {lastOne && admins !== null && admins.length > 0 && (
+        <Typography.Paragraph>{lastOne}</Typography.Paragraph>
+      )}
+      <Typography.Paragraph type="secondary">
+        Giao thêm: người được giao có vai “Quản trị hệ thống” trong không gian
+        làm việc “main”, và phải đã đăng nhập DW ít nhất một lần.
+      </Typography.Paragraph>
+      <label htmlFor="org-admin-email">Email</label>
+      <EmailPicker
+        id="org-admin-email"
+        className="w-full"
+        value={email}
+        onChange={setEmail}
+        options={emailOptions}
+        onOpen={onPickEmail}
+        placeholder="Chọn hoặc gõ email…"
+      />
+    </Modal>
   );
 }
 
 function TenantsCard({
   tenants,
+  loadError,
+  servedTenantId,
   emailOptions,
+  onPickEmail,
   onChanged,
 }: {
   tenants: PlatformTenant[] | null;
+  loadError: unknown;
+  servedTenantId: string | null;
   emailOptions: EmailOption[];
+  /** An email box opened: the accounts are read again. */
+  onPickEmail: () => void;
   onChanged: () => void;
 }) {
   const { message, modal } = App.useApp();
-  const [assignFor, setAssignFor] = useState<string | null>(null);
-  const [email, setEmail] = useState("");
-  const [renameFor, setRenameFor] = useState<string | null>(null);
+  const [assignFor, setAssignFor] = useState<PlatformTenant | null>(null);
+  const [renameFor, setRenameFor] = useState<PlatformTenant | null>(null);
+  const [offboardFor, setOffboardFor] = useState<PlatformTenant | null>(null);
+  const [leavingFor, setLeavingFor] = useState<PlatformTenant | null>(null);
   const [newName, setNewName] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  const rename = async (tenantId: string) => {
-    if (!newName.trim()) return;
+  const rename = async () => {
+    if (!renameFor || !newName.trim()) return;
+    setBusy(true);
     try {
-      const t = await apiClient().renameTenant(tenantId, newName.trim());
+      const t = await apiClient().renameTenant(renameFor.id, newName.trim());
       message.success(`Đã đổi tên thành “${t.name}”.`);
       setRenameFor(null);
       setNewName("");
       onChanged();
     } catch (error) {
       message.error(errorMessage(error));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -241,29 +569,68 @@ function TenantsCard({
     });
   };
 
-  const assign = async (tenantId: string) => {
-    if (!email.trim()) return;
-    try {
-      const ref = await apiClient().assignOrgAdmin(tenantId, email.trim());
-      message.success(`${ref.display_name} đã là quản trị viên công ty.`);
-      setAssignFor(null);
-      setEmail("");
-      onChanged();
-    } catch (error) {
-      message.error(errorMessage(error));
-    }
+  const toggleSupport = (t: PlatformTenant) => {
+    const on = !t.support_access;
+    modal.confirm({
+      title: on
+        ? `Cho “${t.name}” dùng quyền hỗ trợ?`
+        : `Tắt quyền hỗ trợ của “${t.name}”?`,
+      content: on
+        ? "Công ty tự cấp từng lần cho đội hỗ trợ. Bật ở đây chưa mở dữ liệu nào."
+        : "Người hỗ trợ đang xem sẽ bị dừng ngay. Công ty không cấp thêm được cho tới khi bật lại.",
+      okText: on ? "Bật" : "Tắt",
+      okButtonProps: { danger: !on },
+      cancelText: "Hủy",
+      autoFocusButton: "cancel",
+      onOk: async () => {
+        try {
+          await apiClient().setSupportAccess(t.id, on);
+          message.success(
+            on
+              ? `${t.name} dùng được quyền hỗ trợ.`
+              : `Đã tắt quyền hỗ trợ của ${t.name}.`,
+          );
+          onChanged();
+        } catch (error) {
+          message.error(errorMessage(error));
+        }
+      },
+    });
+  };
+
+  const serve = (t: PlatformTenant) => {
+    modal.confirm({
+      title: `Phục vụ công ty “${t.name}”?`,
+      content: `Từ giờ thư và hồ sơ của máy chủ này sẽ đi vào “${t.name}”, không vào công ty đang được phục vụ nữa. DW khởi động lại trong khoảng một phút.`,
+      okText: "Phục vụ công ty này",
+      okButtonProps: { danger: true },
+      cancelText: "Hủy",
+      autoFocusButton: "cancel",
+      onOk: async () => {
+        try {
+          await apiClient().serveTenant(t.id);
+          message.success(`DW đang chuyển sang phục vụ ${t.name}.`);
+          onChanged();
+        } catch (error) {
+          message.error(errorMessage(error));
+        }
+      },
+    });
   };
 
   return (
-    <Card title="Công ty">
+    <Card>
+      {loadError != null && (
+        <LoadError error={loadError} onRetry={onChanged} compact />
+      )}
       {tenants === null ? (
-        <RegionState kind="loading" compact />
+        loadError == null && <RegionState kind="loading" compact />
       ) : tenants.length === 0 ? (
         <RegionState
           kind="empty"
           compact
           title="Chưa có công ty nào"
-          description="Tạo công ty đầu tiên ở trên."
+          description="Bấm “Công ty mới” để tạo công ty đầu tiên."
         />
       ) : (
         <Table<PlatformTenant>
@@ -278,58 +645,25 @@ function TenantsCard({
               key: "company",
               render: (_, t) => (
                 <Flex vertical gap={4}>
-                  <Typography.Text strong>{t.name}</Typography.Text>
+                  <Flex wrap align="center" gap="small">
+                    <Typography.Text strong>{t.name}</Typography.Text>
+                    {t.id === servedTenantId && (
+                      <Tag
+                        color="success"
+                        icon={<CheckCircleOutlined aria-hidden />}
+                      >
+                        Đang nhận thư và hồ sơ
+                      </Tag>
+                    )}
+                  </Flex>
                   <Typography.Text type="secondary" className="text-xs">
                     {t.slug}
                   </Typography.Text>
-                  {assignFor === t.id && (
-                    <Flex wrap gap="small">
-                      <EmailPicker
-                        className="w-56"
-                        value={email}
-                        onChange={setEmail}
-                        options={emailOptions}
-                        placeholder="Chọn hoặc gõ email…"
-                      />
-                      <Button
-                        size="small"
-                        type="primary"
-                        onClick={() => void assign(t.id)}
-                      >
-                        Giao
-                      </Button>
-                      <Button size="small" onClick={() => setAssignFor(null)}>
-                        Hủy
-                      </Button>
-                    </Flex>
-                  )}
-                  {renameFor === t.id && (
-                    <Flex wrap gap="small">
-                      <Input
-                        size="small"
-                        className="w-56"
-                        aria-label="Tên mới"
-                        value={newName}
-                        onChange={(e) => setNewName(e.target.value)}
-                        placeholder={t.name}
-                      />
-                      <Button
-                        size="small"
-                        type="primary"
-                        onClick={() => void rename(t.id)}
-                      >
-                        Lưu
-                      </Button>
-                      <Button size="small" onClick={() => setRenameFor(null)}>
-                        Hủy
-                      </Button>
-                    </Flex>
-                  )}
                 </Flex>
               ),
             },
             {
-              title: "Workspace",
+              title: "Không gian làm việc",
               dataIndex: "workspace_count",
               align: "right",
             },
@@ -344,18 +678,34 @@ function TenantsCard({
               ),
             },
             {
+              title: "Quyền hỗ trợ",
+              dataIndex: "support_access",
+              render: (value: boolean, t) =>
+                t.status === "offboarding" ||
+                t.status === "offboarded" ? null : (
+                  <Switch
+                    size="small"
+                    checked={value}
+                    aria-label={`Quyền hỗ trợ của ${t.name}`}
+                    onChange={() => toggleSupport(t)}
+                  />
+                ),
+            },
+            {
               title: "Thao tác",
               key: "actions",
               align: "right",
               render: (_, t) => (
                 <Flex gap="small" justify="end" wrap>
+                  {t.id !== servedTenantId && t.status === "active" && (
+                    <Button size="small" onClick={() => serve(t)}>
+                      Phục vụ công ty này
+                    </Button>
+                  )}
                   <Button
                     size="small"
                     icon={<SafetyCertificateOutlined aria-hidden />}
-                    onClick={() => {
-                      setAssignFor(t.id);
-                      setEmail("");
-                    }}
+                    onClick={() => setAssignFor(t)}
                   >
                     Quản trị viên
                   </Button>
@@ -363,42 +713,112 @@ function TenantsCard({
                     size="small"
                     icon={<EditOutlined aria-hidden />}
                     onClick={() => {
-                      setRenameFor(t.id);
+                      setRenameFor(t);
                       setNewName(t.name);
                     }}
                   >
                     Đổi tên
                   </Button>
-                  <Button
-                    size="small"
-                    icon={
-                      t.status === "locked" ? (
-                        <UnlockOutlined aria-hidden />
-                      ) : (
-                        <LockOutlined aria-hidden />
-                      )
-                    }
-                    onClick={() => toggleLock(t)}
-                  >
-                    {t.status === "locked" ? "Mở khóa" : "Khóa"}
-                  </Button>
+                  {t.status !== "offboarding" && t.status !== "offboarded" && (
+                    <Button
+                      size="small"
+                      icon={
+                        t.status === "locked" ? (
+                          <UnlockOutlined aria-hidden />
+                        ) : (
+                          <LockOutlined aria-hidden />
+                        )
+                      }
+                      onClick={() => toggleLock(t)}
+                    >
+                      {t.status === "locked" ? "Mở khóa" : "Khóa"}
+                    </Button>
+                  )}
+                  {t.status === "offboarding" || t.status === "offboarded" ? (
+                    <Button size="small" onClick={() => setLeavingFor(t)}>
+                      Tiến độ rời
+                    </Button>
+                  ) : t.id === servedTenantId ? (
+                    <Tooltip title="DW đang phục vụ công ty này: chọn công ty khác để phục vụ trước.">
+                      <span>
+                        <Button size="small" danger disabled>
+                          Cho rời nền tảng
+                        </Button>
+                      </span>
+                    </Tooltip>
+                  ) : (
+                    <Button
+                      size="small"
+                      danger
+                      onClick={() => setOffboardFor(t)}
+                    >
+                      Cho rời nền tảng
+                    </Button>
+                  )}
                 </Flex>
               ),
             },
           ]}
         />
       )}
+      <StartOffboardingDialog
+        tenant={offboardFor}
+        onClose={() => setOffboardFor(null)}
+        onStarted={(t) => {
+          setOffboardFor(null);
+          setLeavingFor({ ...t, status: "offboarding" });
+          onChanged();
+        }}
+      />
+      <OffboardingDialog
+        tenant={leavingFor}
+        onClose={() => setLeavingFor(null)}
+        onFinalized={() => {
+          setLeavingFor(null);
+          onChanged();
+        }}
+      />
+      <OrgAdminsDialog
+        tenant={assignFor}
+        emailOptions={emailOptions}
+        onPickEmail={onPickEmail}
+        onClose={() => setAssignFor(null)}
+        onChanged={onChanged}
+      />
+      <Modal
+        open={renameFor !== null}
+        title={`Đổi tên “${renameFor?.name ?? ""}”`}
+        okText="Lưu"
+        cancelText="Hủy"
+        confirmLoading={busy}
+        okButtonProps={{ disabled: !newName.trim() }}
+        onOk={() => void rename()}
+        onCancel={() => setRenameFor(null)}
+        destroyOnHidden
+      >
+        <label htmlFor="tenant-new-name">Tên mới</label>
+        <Input
+          id="tenant-new-name"
+          value={newName}
+          onChange={(e) => setNewName(e.target.value)}
+        />
+      </Modal>
     </Card>
   );
 }
 
 function OperatorsCard({
   operators,
+  loadError,
   emailOptions,
+  onPickEmail,
   onChanged,
 }: {
   operators: PlatformOperator[] | null;
+  loadError: unknown;
   emailOptions: EmailOption[];
+  /** An email box opened: the accounts are read again. */
+  onPickEmail: () => void;
   onChanged: () => void;
 }) {
   const { principalId } = useAuth();
@@ -442,10 +862,12 @@ function OperatorsCard({
   };
 
   return (
-    <Card title="Người vận hành nền tảng">
+    <Card>
       <Flex vertical gap="middle">
         <Typography.Text type="secondary">
-          Ai được tạo và quản lý công ty trên nền tảng.
+          Người quản lý cả nền tảng: tạo công ty, giao quản trị viên công ty,
+          điều phối hỗ trợ. Quản trị viên của một công ty được giao ở tab “Công
+          ty”.
         </Typography.Text>
         <Flex wrap align="end" gap="small">
           <Flex vertical gap={4}>
@@ -456,6 +878,7 @@ function OperatorsCard({
               value={email}
               onChange={setEmail}
               options={emailOptions}
+              onOpen={onPickEmail}
               placeholder="Chọn hoặc gõ email…"
             />
           </Flex>
@@ -469,8 +892,11 @@ function OperatorsCard({
             Thêm người vận hành
           </Button>
         </Flex>
+        {loadError != null && (
+          <LoadError error={loadError} onRetry={onChanged} compact />
+        )}
         {operators === null ? (
-          <RegionState kind="loading" compact />
+          loadError == null && <RegionState kind="loading" compact />
         ) : operators.length === 0 ? (
           <RegionState kind="empty" compact title="Chưa có người vận hành" />
         ) : (

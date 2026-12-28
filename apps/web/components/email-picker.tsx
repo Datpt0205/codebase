@@ -33,15 +33,15 @@ export function EmailPicker({
   onOpen?: () => void;
 }) {
   const q = value.trim().toLowerCase();
-  const matches = options
-    .filter(
-      (o) =>
-        o.email &&
-        (!q ||
-          o.email.toLowerCase().includes(q) ||
-          o.display_name.toLowerCase().includes(q)),
-    )
-    .slice(0, 8);
+  // Every match: the list scrolls, and one cut short hides people without a
+  // word (37 accounts, the first eight by name shown).
+  const matches = options.filter(
+    (o) =>
+      o.email &&
+      (!q ||
+        o.email.toLowerCase().includes(q) ||
+        o.display_name.toLowerCase().includes(q)),
+  );
 
   return (
     <AutoComplete

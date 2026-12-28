@@ -274,14 +274,14 @@ async def test_tenant_settings_get_and_update(app_engine: AsyncEngine) -> None:
 
     updated = await svc.update_tenant_settings(
         _admin(),
-        UpdateTenantSettings(name="FDX Corp", timezone="Asia/Ho_Chi_Minh", locale="vi-VN"),
+        UpdateTenantSettings(name="Alpha Corp", timezone="Asia/Ho_Chi_Minh", locale="vi-VN"),
     )
-    assert updated.name == "FDX Corp"
+    assert updated.name == "Alpha Corp"
     assert updated.timezone == "Asia/Ho_Chi_Minh"
     assert updated.locale == "vi-VN"
 
     again = await svc.get_tenant_settings(_admin())
-    assert again.name == "FDX Corp" and again.locale == "vi-VN"
+    assert again.name == "Alpha Corp" and again.locale == "vi-VN"
 
 
 @pytest.fixture

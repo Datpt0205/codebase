@@ -3,9 +3,7 @@ step reads in shadow, the hourly budget per tenant, keeping in a transaction
 of its own, and the retention pass audited as the context's lane.
 
 A step on and passing never reaches `ShadowReadings.shadows`: the caller asks
-its own gate first and runs the step as itself (Sales:
-`test_a_step_on_and_passing_runs_as_itself_and_keeps_nothing_in_shadow`).
-A context's own use of this engine is `dw_sales`'s `test_shadow_readings.py`.
+its own gate first and runs the step as itself.
 """
 
 from __future__ import annotations

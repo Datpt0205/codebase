@@ -27,6 +27,8 @@ services:
   api:
     environment:
       DW_API_PROFILE: production
+      # Never Swagger in production: the API refuses to start with it on.
+      DW_API_DOCS: "false"
     deploy:
       resources:
         limits:

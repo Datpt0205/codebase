@@ -3,6 +3,15 @@
 import { ApiClient, type ApiClientOptions } from "@dw/api-client";
 import { API_BASE_URL, AUTH_MODE } from "./auth/config";
 import { getKeycloak } from "./auth/keycloak";
+import { noteServerDate } from "./server-clock";
+import { markSessionAlive, markSessionEnded } from "./session-expiry";
+import {
+  endSupportGrant,
+  openSupportGrant,
+  SUPPORT_GRANT_ENDED,
+  SUPPORT_GRANT_HEADER,
+  SUPPORT_MFA_REQUIRED,
+} from "./support/session";
 
 /**
  * Session bridge. The access token is never persisted: in `oidc` mode it lives
@@ -105,6 +114,26 @@ export async function loginAsDev(subject: string): Promise<void> {
   setDevToken(info.token);
 }
 
+/**
+ * A 401 on a request that carried a token: the sign-in has ended only if it
+ * cannot be refreshed. An access token can die between being read and being
+ * checked, and a banner saying the session is over while it is not sends the
+ * person to sign in for nothing (found at the site). In dev mode
+ * there is no refresh: the token is the session.
+ */
+async function confirmSessionEnded(): Promise<void> {
+  if (AUTH_MODE === "dev") {
+    markSessionEnded();
+    return;
+  }
+  try {
+    await getKeycloak().updateToken(-1);
+    markSessionAlive();
+  } catch {
+    markSessionEnded();
+  }
+}
+
 async function currentAccessToken(): Promise<string | null> {
   if (AUTH_MODE === "dev") {
     return typeof window === "undefined"
@@ -121,9 +150,6 @@ async function currentAccessToken(): Promise<string | null> {
   return kc.token ?? null;
 }
 
-// Guard so a burst of concurrent 401s triggers exactly one redirect.
-let redirectingOn401 = false;
-
 export function apiClient(): ApiClient {
   return new ApiClient(clientOptions(API_BASE_URL));
 }
@@ -139,7 +165,14 @@ export function clientOptions(baseUrl: string): ApiClientOptions {
     getAccessToken: currentAccessToken,
     fetchImpl: async (input, init) => {
       const headers = new Headers(init?.headers);
-      if (typeof window !== "undefined") {
+      const grant = openSupportGrant();
+      if (grant) {
+        // Under a support grant the grant names the tenant and workspace,
+        // never the switcher: the server builds the context from the grant.
+        headers.set(SUPPORT_GRANT_HEADER, grant.id);
+        headers.set("X-Tenant-Id", grant.tenantId);
+        headers.set("X-Workspace-Id", grant.workspaceId);
+      } else if (typeof window !== "undefined") {
         const tenantId = window.localStorage.getItem(KEYS.tenant);
         const workspaceId = window.localStorage.getItem(KEYS.workspace);
         if (tenantId && workspaceId) {
@@ -147,26 +180,93 @@ export function clientOptions(baseUrl: string): ApiClientOptions {
           headers.set("X-Workspace-Id", workspaceId);
         }
       }
-      const res = await fetch(input, { ...init, headers });
+      const res = await sharedFetch(input, { ...init, headers });
+      // Every answer carries the server's clock; relative labels count by it.
+      noteServerDate(res.headers.get("Date"));
+      // The grant expired, was revoked or lost its granter, or the sign-in
+      // has no second factor: close it here, so the next request is made as
+      // the person again, not refused again; /support says why.
+      if (grant && res.status === 403) {
+        const reason = await refusalReason(res);
+        if (reason === SUPPORT_GRANT_ENDED) endSupportGrant();
+        if (reason === SUPPORT_MFA_REQUIRED)
+          endSupportGrant({ mfaRequired: true });
+      }
       // 401 = the session is no longer authenticated (token died mid-use).
-      // Clear local state and bounce to the login screen instead of leaving the
-      // user staring at a failed action. (403 = permission, handled per-call.)
-      // Only for a request that carried a token: one sent without any (the
-      // login screen's own calls) also answers 401 since the API split 401
-      // from 403, and bouncing it would reload the login page forever.
+      // The shell's banner says so and offers to sign in again, instead of
+      // leaving the user staring at a failed action; it does not navigate on
+      // its own, which would throw away what was typed (ui-quality §4).
+      // (403 = permission, handled per-call.) Only for a request that carried
+      // a token: one sent without any (the login screen's own calls) also
+      // answers 401 since the API split 401 from 403.
+      // A 401 for a missing tenant is a request made outside any workspace,
+      // not a sign-in that ended.
       if (
         res.status === 401 &&
         headers.has("Authorization") &&
-        typeof window !== "undefined" &&
-        !redirectingOn401
+        (await errorCode(res)) !== "tenant_context_missing"
       ) {
-        redirectingOn401 = true;
-        clearActiveWorkspace();
-        window.location.href = "/";
+        void confirmSessionEnded();
       }
       return res;
     },
   };
+}
+
+/**
+ * Identical reads in flight at the same moment share one request.
+ * A page mounts its content, the worker's bar and the menu's badges in one go, and
+ * each read the same lists on its own: three inbox calls and two of
+ * `directory/members` per page load, measured. Only a GET that can not be
+ * cancelled is shared, keyed by everything that makes it a different request
+ * (URL, bearer, tenant, workspace, support grant), and only while it is in
+ * flight: the next read after it answered asks the server again, so a reload
+ * after a change never gets the answer from before it. Each caller gets its
+ * own copy of the response, whose body it reads once.
+ */
+const inFlight = new Map<string, Promise<Response>>();
+
+function sharedFetch(
+  input: RequestInfo | URL,
+  init: RequestInit,
+): Promise<Response> {
+  const method = (init.method ?? "GET").toUpperCase();
+  if (method !== "GET" || init.signal || init.body) return fetch(input, init);
+  const headers = new Headers(init.headers);
+  const key = [
+    String(input),
+    headers.get("Authorization"),
+    headers.get("X-Tenant-Id"),
+    headers.get("X-Workspace-Id"),
+    headers.get(SUPPORT_GRANT_HEADER),
+  ].join("\n");
+  let running = inFlight.get(key);
+  if (!running) {
+    running = fetch(input, init).finally(() => inFlight.delete(key));
+    inFlight.set(key, running);
+  }
+  return running.then((res) => res.clone());
+}
+
+/** The support refusal a 403 names (`details.reason_code`), if any. */
+/** The taxonomy code an error body names (`ErrorCode`), if any. */
+async function errorCode(res: Response): Promise<unknown> {
+  try {
+    const body: unknown = await res.clone().json();
+    return (body as { code?: unknown } | null)?.code;
+  } catch {
+    return undefined;
+  }
+}
+
+async function refusalReason(res: Response): Promise<unknown> {
+  try {
+    const body: unknown = await res.clone().json();
+    return (body as { details?: { reason_code?: unknown } } | null)?.details
+      ?.reason_code;
+  } catch {
+    return undefined;
+  }
 }
 
 /**

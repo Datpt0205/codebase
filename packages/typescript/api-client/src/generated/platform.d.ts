@@ -3,6 +3,105 @@
  * Regenerate with `make generate-contracts`.
  */
 export interface paths {
+    "/api/v1/admin/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Accounts
+         * @description The sign-in accounts this tenant created, and whether each may sign in.
+         */
+        get: operations["list_accounts_api_v1_admin_accounts_get"];
+        put?: never;
+        /**
+         * Create Account
+         * @description Create the person, their roles and their sign-in account, with a
+         *     temporary password they must change at their first sign-in.
+         */
+        post: operations["create_account_api_v1_admin_accounts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/accounts/{user_id}/enabled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Enabled
+         * @description Lock (and end the open sessions of) or unlock a person's sign-in.
+         */
+        put: operations["set_enabled_api_v1_admin_accounts__user_id__enabled_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/accounts/{user_id}/password-reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset Password
+         * @description A new temporary password; the old one stops working at once.
+         */
+        post: operations["reset_password_api_v1_admin_accounts__user_id__password_reset_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/background-failures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Background Failures */
+        get: operations["list_background_failures_api_v1_admin_background_failures_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/background-failures/{event_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry Background Failure */
+        post: operations["retry_background_failure_api_v1_admin_background_failures__event_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/hierarchy": {
         parameters: {
             query?: never;
@@ -55,6 +154,65 @@ export interface paths {
          *     sent: the admin tells the person, who then signs in with that email.
          */
         post: operations["invite_member_api_v1_admin_invitations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/mailboxes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Mailboxes
+         * @description The workspace's members whose mail a DW reads, by name, each with its
+         *     inbound folder, outbound folder and last sends.
+         */
+        get: operations["list_mailboxes_api_v1_admin_mailboxes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/member-grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Member Grants
+         * @description Every grant of the caller's workspace, newest first.
+         */
+        get: operations["list_member_grants_api_v1_admin_member_grants_get"];
+        put?: never;
+        /** Grant For A Time */
+        post: operations["grant_for_a_time_api_v1_admin_member_grants_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/member-grants/{grant_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke Member Grant */
+        post: operations["revoke_member_grant_api_v1_admin_member_grants__grant_id__revoke_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -312,6 +470,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/workspaces/{workspace_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Workspace */
+        post: operations["restore_workspace_api_v1_admin_workspaces__workspace_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/approvals": {
         parameters: {
             query?: never;
@@ -321,6 +496,23 @@ export interface paths {
         };
         /** List Pending */
         get: operations["list_pending_api_v1_approvals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals/decided": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Decided */
+        get: operations["list_decided_api_v1_approvals_decided_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -346,6 +538,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/approvals/{approval_id}/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Approval Candidates */
+        get: operations["approval_candidates_api_v1_approvals__approval_id__candidates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/approvals/{approval_id}/decisions": {
         parameters: {
             query?: never;
@@ -357,6 +566,40 @@ export interface paths {
         put?: never;
         /** Decide */
         post: operations["decide_api_v1_approvals__approval_id__decisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals/{approval_id}/nominate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Nominate */
+        post: operations["nominate_api_v1_approvals__approval_id__nominate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals/{approval_id}/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Approval Notices */
+        get: operations["approval_notices_api_v1_approvals__approval_id__notices_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -470,44 +713,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/feedback": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Feedback */
-        get: operations["list_feedback_api_v1_feedback_get"];
-        put?: never;
-        /** Submit Feedback */
-        post: operations["submit_feedback_api_v1_feedback_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/feedback/{feedback_id}/attachments/{attachment_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read Attachment
-         * @description The screenshot bytes, for the inbox. Same scope as the inbox itself.
-         */
-        get: operations["read_attachment_api_v1_feedback__feedback_id__attachments__attachment_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -594,16 +799,20 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/me": {
+    "/api/v1/me/mail-signature": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Me */
-        get: operations["me_api_v1_me_get"];
-        put?: never;
+        /**
+         * Mail Signature
+         * @description The caller's signature here, and what a mail's body is followed by.
+         */
+        get: operations["mail_signature_api_v1_me_mail_signature_get"];
+        /** Set Mail Signature */
+        put: operations["set_mail_signature_api_v1_me_mail_signature_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -637,6 +846,23 @@ export interface paths {
         };
         /** List Items */
         get: operations["list_items_api_v1_memory_items_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/my-work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My Work */
+        get: operations["my_work_api_v1_my_work_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -726,6 +952,52 @@ export interface paths {
         post?: never;
         /** Remove Operator */
         delete: operations["remove_operator_api_v1_platform_operators__user_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Plans
+         * @description The plans a company can be made with, and the limit each one enforces:
+         *     read from the catalogue the runner itself asks.
+         */
+        get: operations["list_plans_api_v1_platform_plans_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/served-workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Served Workspace
+         * @description Which company DW serves; null while none is bound.
+         */
+        get: operations["get_served_workspace_api_v1_platform_served_workspace_get"];
+        /**
+         * Serve Tenant
+         * @description DW serves this company's main workspace from now on: the API and the
+         *     worker restart on it within their watch interval.
+         */
+        put: operations["serve_tenant_api_v1_platform_served_workspace_put"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -916,10 +1188,57 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Org Admins
+         * @description The company's org admins (`org_admin` in any of its workspaces), by name.
+         */
+        get: operations["list_org_admins_api_v1_platform_tenants__tenant_id__org_admins_get"];
         put?: never;
         /** Assign Org Admin */
         post: operations["assign_org_admin_api_v1_platform_tenants__tenant_id__org_admins_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/tenants/{tenant_id}/org-admins/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Org Admin
+         * @description Take the company's org admin role away from one person: 404 for a
+         *     person who is not its org admin (another company's included), 409 for the
+         *     last org admin of an active company.
+         */
+        delete: operations["remove_org_admin_api_v1_platform_tenants__tenant_id__org_admins__user_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/tenants/{tenant_id}/support-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Support Access
+         * @description Whether the company may grant support access (ADR 0024). It opens
+         *     nothing: each access is still granted by a person of the company.
+         */
+        put: operations["set_support_access_api_v1_platform_tenants__tenant_id__support_access_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -958,6 +1277,113 @@ export interface paths {
         get: operations["list_users_api_v1_platform_users_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/push/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Push Key */
+        get: operations["push_key_api_v1_push_key_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/push/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preferences
+         * @description The kinds that reached the caller here and their choice for each, and
+         *     their quiet hours.
+         */
+        get: operations["preferences_api_v1_push_preferences_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/push/preferences/kinds/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Kind */
+        put: operations["set_kind_api_v1_push_preferences_kinds__kind__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/push/quiet-hours": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Quiet Hours */
+        put: operations["set_quiet_hours_api_v1_push_quiet_hours_put"];
+        post?: never;
+        /** Remove Quiet Hours */
+        delete: operations["remove_quiet_hours_api_v1_push_quiet_hours_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/push/subscription": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Subscribe */
+        put: operations["subscribe_api_v1_push_subscription_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/push/subscription/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unsubscribe */
+        post: operations["unsubscribe_api_v1_push_subscription_delete_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1037,6 +1463,63 @@ export interface paths {
         };
         /** Get Timeline */
         get: operations["get_timeline_api_v1_runs__run_id__timeline_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/setup/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create First Account
+         * @description Public: the first administrator's sign-in account, with the setup code.
+         */
+        post: operations["create_first_account_api_v1_setup_account_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/setup/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Claim Setup */
+        post: operations["claim_setup_api_v1_setup_claim_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/setup/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Setup Status
+         * @description Public: whether this deployment waits for its first operator.
+         */
+        get: operations["setup_status_api_v1_setup_status_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1163,6 +1646,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/test-mail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sandbox
+         * @description Off (and no recipient) where no sandbox runs: the page stays hidden.
+         */
+        get: operations["sandbox_api_v1_test_mail_get"];
+        put?: never;
+        /**
+         * Send
+         * @description One mail into the sandbox (module docstring). Sending the same form
+         *     twice sends two mails, as a mail client would: no idempotency key.
+         */
+        post: operations["send_api_v1_test_mail_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/test-mail/eml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Eml
+         * @description A saved mail (``.eml``) into ``to``'s mailbox as it
+         *     was written, readdressed to ``to`` alone. One file per call, so the page
+         *     says which of several was refused and why. ``as_new`` ("Gửi lại như thư
+         *     mới"): a new Message-ID, its thread headers kept. ``in_reply_to``: it
+         *     answers that mail.
+         */
+        post: operations["send_eml_api_v1_test_mail_eml_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/test-mail/replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Replies
+         * @description The mails a tester may answer, newest first: those the caller's own
+         *     workspace sent or received, to ``customer`` alone when named.
+         */
+        get: operations["replies_api_v1_test_mail_replies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1181,6 +1734,37 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /**
+         * ApprovalCandidateView
+         * @description A colleague the approval may be handed to.
+         */
+        ApprovalCandidateView: {
+            /** Name */
+            name: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /**
+         * ApprovalNoticeView
+         * @description One person the `approval_followups` lane told of this approval: by name, never by id.
+         */
+        ApprovalNoticeView: {
+            /** Recipient Name */
+            recipient_name: string;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "remind" | "escalate";
+            /**
+             * Told At
+             * Format: date-time
+             */
+            told_at: string;
+        };
         /** ApprovalView */
         ApprovalView: {
             /** Approval Type */
@@ -1191,17 +1775,24 @@ export interface components {
             created_at: string | null;
             /** Decided At */
             decided_at: string | null;
+            hand_over_refusal: components["schemas"]["HandoverRefusal"] | null;
             /**
              * Id
              * Format: uuid
              */
             id: string;
+            /** Nominated To Me */
+            nominated_to_me: boolean;
+            /** Nominee Name */
+            nominee_name: string | null;
             /** Payload */
             payload: {
                 [key: string]: unknown;
             };
             /** Reason */
             reason: string;
+            /** Refused As Maker */
+            refused_as_maker: boolean;
             /** Requested By Me */
             requested_by_me: boolean;
             /** Required Scope */
@@ -1257,6 +1848,18 @@ export interface components {
             tenant_id: string;
         };
         /**
+         * AuditActorKind
+         * @description Who the actor of an event was, as the customer's trail shows it.
+         *
+         *     `support` is a member of the support team acting under a grant: the event
+         *     names the grant (`details.support_grant_id`) AND its actor is the person
+         *     that grant was assigned to. The grant id alone is not enough, because the
+         *     customer's own request, approval and revocation of a grant carry it too and
+         *     were done by the customer's people.
+         * @enum {string}
+         */
+        AuditActorKind: "user" | "support";
+        /**
          * AuditEventView
          * @description One audit row as the screen shows it.
          *
@@ -1264,12 +1867,20 @@ export interface components {
          *     the column exists on the row and is not inside ``details``, so dropping it
          *     from this view made "who did this" unanswerable from the UI for every action,
          *     not only sharing (spec 03.1 BR10 names it explicitly).
+         *
+         *     ``actor_display_name`` is the actor's name today (``None`` for an actor
+         *     that is no user, such as a background lane), and ``actor_kind`` says
+         *     whether the actor was the support team acting under a grant: support
+         *     staff are no member of the customer's, so a name alone would not say it.
          */
         AuditEventView: {
             /** Action */
             action: string;
+            /** Actor Display Name */
+            actor_display_name: string | null;
             /** Actor Id */
             actor_id: string;
+            actor_kind: components["schemas"]["AuditActorKind"];
             /** Details */
             details: {
                 [key: string]: unknown;
@@ -1288,21 +1899,42 @@ export interface components {
             /** Trace Id */
             trace_id: string | null;
         };
-        /** Body_submit_feedback_api_v1_feedback_post */
-        Body_submit_feedback_api_v1_feedback_post: {
+        /** Body_send_api_v1_test_mail_post */
+        Body_send_api_v1_test_mail_post: {
             /**
-             * Images
-             * @default []
+             * Body
+             * @default
              */
-            images: string[];
-            /** Message */
-            message: string;
-            /** Module */
-            module: string;
-            /** Page Path */
-            page_path?: string | null;
-            /** Suggestion */
-            suggestion?: string | null;
+            body: string;
+            /** Files */
+            files?: string[] | null;
+            /** From Address */
+            from_address: string;
+            /**
+             * From Name
+             * @default
+             */
+            from_name: string;
+            /** In Reply To */
+            in_reply_to?: string | null;
+            /** Subject */
+            subject: string;
+            /** To */
+            to: string;
+        };
+        /** Body_send_eml_api_v1_test_mail_eml_post */
+        Body_send_eml_api_v1_test_mail_eml_post: {
+            /**
+             * As New
+             * @default false
+             */
+            as_new: boolean;
+            /** Eml */
+            eml: string;
+            /** In Reply To */
+            in_reply_to?: string | null;
+            /** To */
+            to: string;
         };
         /** Body_upload_document_api_v1_knowledge_documents_post */
         Body_upload_document_api_v1_knowledge_documents_post: {
@@ -1370,6 +2002,22 @@ export interface components {
             /** Cancelled */
             cancelled: boolean;
         };
+        /** ClaimSetupRequest */
+        ClaimSetupRequest: {
+            /** Code */
+            code: string;
+            /** Company Name */
+            company_name: string;
+        };
+        /** CreateAccountRequest */
+        CreateAccountRequest: {
+            /** Display Name */
+            display_name: string;
+            /** Email */
+            email: string;
+            /** Memberships */
+            memberships: components["schemas"]["WorkspaceRolesBody"][];
+        };
         /** CreateTenantRequest */
         CreateTenantRequest: {
             /** Name */
@@ -1386,6 +2034,20 @@ export interface components {
             /** Slug */
             slug: string;
         };
+        /** CreatedAccountView */
+        CreatedAccountView: {
+            /** Display Name */
+            display_name: string;
+            /** Email */
+            email: string | null;
+            /** Temporary Password */
+            temporary_password: string | null;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
         /** DecisionRequest */
         DecisionRequest: {
             /** Approve */
@@ -1397,6 +2059,12 @@ export interface components {
              * @default
              */
             comment: string;
+            /** Reasons */
+            reasons?: {
+                [key: string]: string;
+            };
+            /** Subject Version */
+            subject_version?: number | null;
         };
         /** DemoUser */
         DemoUser: {
@@ -1454,41 +2122,48 @@ export interface components {
              */
             workspace_id: string;
         };
-        /** FeedbackAttachmentView */
-        FeedbackAttachmentView: {
-            /** Content Type */
-            content_type: string;
-            /** Id */
-            id: string;
-            /** Size Bytes */
-            size_bytes: number;
+        /**
+         * EndpointIn
+         * @description A subscription named by its endpoint, to turn it off.
+         */
+        EndpointIn: {
+            /** Endpoint */
+            endpoint: string;
         };
-        /** FeedbackView */
-        FeedbackView: {
+        /** FirstAccountRequest */
+        FirstAccountRequest: {
+            /** Code */
+            code: string;
+            /** Display Name */
+            display_name: string;
+            /** Email */
+            email: string;
+            /** Password */
+            password: string;
+        };
+        /** GrantForATimeRequest */
+        GrantForATimeRequest: {
+            /** On Behalf Of */
+            on_behalf_of?: string | null;
+            /** Permission Set Key */
+            permission_set_key: string;
+            /** Reason */
+            reason: string;
             /**
-             * Attachments
-             * @default []
+             * User Id
+             * Format: uuid
              */
-            attachments: components["schemas"]["FeedbackAttachmentView"][];
-            /** Author Name */
-            author_name: string;
-            /** Category */
-            category: string;
+            user_id: string;
             /**
-             * Created At
+             * Valid From
              * Format: date-time
              */
-            created_at: string;
-            /** Id */
-            id: string;
-            /** Message */
-            message: string;
-            /** Module */
-            module?: string | null;
-            /** Page Path */
-            page_path?: string | null;
-            /** Suggestion */
-            suggestion?: string | null;
+            valid_from: string;
+            /**
+             * Valid Until
+             * Format: date-time
+             */
+            valid_until: string;
         };
         /** GrantMemberRequest */
         GrantMemberRequest: {
@@ -1507,11 +2182,36 @@ export interface components {
              */
             workspace_id: string;
         };
+        /** GrantPersonView */
+        GrantPersonView: {
+            /** Display Name */
+            display_name: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /** GrantRefView */
+        GrantRefView: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * HandoverRefusal
+         * @description Why the caller may not hand this approval over; the page says it in
+         *     words and the write raises it.
+         * @enum {string}
+         */
+        HandoverRefusal: "decided" | "maker" | "not_a_decider" | "type_not_handed_over";
         /** HealthResponse */
         HealthResponse: {
             /** Api Version */
@@ -1655,33 +2355,103 @@ export interface components {
             /** Title */
             title: string;
         };
-        /** MeResponse */
-        MeResponse: {
-            /** Clearance */
-            clearance: string;
-            /** Feature Flags */
-            feature_flags: string[];
-            /** Plan Id */
-            plan_id: string;
+        /** LoginAccountView */
+        LoginAccountView: {
+            /** Email */
+            email: string;
+            /** Enabled */
+            enabled: boolean;
+        };
+        /** MailSignatureIn */
+        MailSignatureIn: {
+            /** Signature */
+            signature: string;
+        };
+        /** MailSignatureView */
+        MailSignatureView: {
+            /** Appended */
+            appended: string;
             /**
-             * Principal Id
+             * Max Length
+             * @default 1000
+             */
+            max_length: number;
+            /** Signature */
+            signature: string | null;
+        };
+        /** MailboxSendView */
+        MailboxSendView: {
+            /** Context */
+            context: string;
+            /** Last Failed */
+            last_failed: ("not_connected" | "write_failed" | "flow_failed" | "no_receipt" | "withdrawn") | null;
+            /** Last Failed At */
+            last_failed_at: string | null;
+            /** Last Sent At */
+            last_sent_at: string | null;
+        };
+        /** MailboxView */
+        MailboxView: {
+            /** Display Name */
+            display_name: string;
+            /** Last Mail At */
+            last_mail_at: string | null;
+            /** Mailbox */
+            mailbox: string;
+            /** Outbox Connected */
+            outbox_connected: boolean | null;
+            /** Quiet Since */
+            quiet_since: string | null;
+            /** Read By */
+            read_by: string[];
+            /** Sends */
+            sends: components["schemas"]["MailboxSendView"][];
+            /**
+             * User Id
              * Format: uuid
              */
-            principal_id: string;
-            /** Roles */
-            roles: string[];
-            /** Scopes */
-            scopes: string[];
+            user_id: string;
+            /** Watched Since */
+            watched_since: string | null;
+        };
+        /** MemberGrantView */
+        MemberGrantView: {
             /**
-             * Tenant Id
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            granted_by: components["schemas"]["GrantPersonView"] | null;
+            grantee: components["schemas"]["GrantPersonView"];
+            /**
+             * Id
              * Format: uuid
              */
-            tenant_id: string;
+            id: string;
+            on_behalf_of: components["schemas"]["GrantPersonView"] | null;
+            /** Permission Set Key */
+            permission_set_key: string;
+            /** Permission Set Name */
+            permission_set_name: string;
+            /** Reason */
+            reason: string;
+            /** Revoked At */
+            revoked_at: string | null;
             /**
-             * Workspace Id
-             * Format: uuid
+             * State
+             * @enum {string}
              */
-            workspace_id: string;
+            state: "upcoming" | "active" | "ended" | "revoked";
+            /**
+             * Valid From
+             * Format: date-time
+             */
+            valid_from: string;
+            /**
+             * Valid Until
+             * Format: date-time
+             */
+            valid_until: string;
         };
         /**
          * MemberMembershipsView
@@ -1791,6 +2561,8 @@ export interface components {
              * Format: date-time
              */
             valid_from: string;
+            /** Valid Until */
+            valid_until?: string | null;
             /** Worker Id */
             worker_id: string;
         };
@@ -1823,6 +2595,8 @@ export interface components {
             scope_set_key: string;
             /** Scope Set Label */
             scope_set_label: string;
+            /** Scopes */
+            scopes: string[];
             /** State */
             state: string;
             /**
@@ -1840,6 +2614,39 @@ export interface components {
             /** Workspace Name */
             workspace_name: string;
         };
+        /** MyWorkItemView */
+        MyWorkItemView: {
+            /** Action */
+            action: string;
+            /** Due */
+            due: string | null;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Late */
+            late: boolean;
+            /** Link */
+            link: string;
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+            /** Source */
+            source: string;
+            /** Subject */
+            subject: string | null;
+        };
+        /** MyWorkView */
+        MyWorkView: {
+            /** Items */
+            items: components["schemas"]["MyWorkItemView"][];
+            /** More */
+            more: string[];
+            /** Unanswered */
+            unanswered: string[];
+        };
         /** NewTenantView */
         NewTenantView: {
             /** Name */
@@ -1856,6 +2663,23 @@ export interface components {
              * Format: uuid
              */
             workspace_id: string;
+        };
+        /** NominationRequest */
+        NominationRequest: {
+            /**
+             * Nominee Id
+             * Format: uuid
+             */
+            nominee_id: string;
+        };
+        /** NotificationKindChoice */
+        NotificationKindChoice: {
+            /** Code */
+            code: string;
+            /** Push */
+            push: boolean;
+            /** Required */
+            required: ("approval" | "erp_write") | null;
         };
         /** NotificationView */
         NotificationView: {
@@ -1967,20 +2791,6 @@ export interface components {
          *     ``items`` — is the client's stop condition: a filtered listing can return an
          *     empty page in the middle of a run and still have more rows behind it.
          */
-        Page_FeedbackView_: {
-            /** Items */
-            items: components["schemas"]["FeedbackView"][];
-            /** Next Cursor */
-            next_cursor: string | null;
-        };
-        /**
-         * Page
-         * @description A page of results and the cursor that continues it.
-         *
-         *     ``next_cursor`` is ``None`` on the last page, and that — not an empty
-         *     ``items`` — is the client's stop condition: a filtered listing can return an
-         *     empty page in the middle of a run and still have more rows behind it.
-         */
         Page_KnowledgeDocumentView_: {
             /** Items */
             items: components["schemas"]["KnowledgeDocumentView"][];
@@ -2010,6 +2820,59 @@ export interface components {
             /** Scopes */
             scopes: string[];
         };
+        /** PlanView */
+        PlanView: {
+            /** Name */
+            name: string;
+            /** Plan Id */
+            plan_id: string;
+            /** Runs Per Day */
+            runs_per_day: number | null;
+        };
+        /** PushChoiceIn */
+        PushChoiceIn: {
+            /** Push */
+            push: boolean;
+        };
+        /**
+         * PushKeyView
+         * @description Whether pushes are on in this deployment, and the VAPID public key the
+         *     browser subscribes with (`applicationServerKey`).
+         */
+        PushKeyView: {
+            /** Enabled */
+            enabled: boolean;
+            /** Public Key */
+            public_key: string | null;
+        };
+        /** PushPreferencesView */
+        PushPreferencesView: {
+            /** Kinds */
+            kinds: components["schemas"]["NotificationKindChoice"][];
+            quiet: components["schemas"]["QuietHours"] | null;
+        };
+        /**
+         * QuietHours
+         * @description A daily time, ``starts`` to ``ends`` local time in ``time_zone``,
+         *     when no push leaves. ``starts`` after ``ends`` spans midnight.
+         */
+        QuietHours: {
+            /**
+             * Ends
+             * @description Hết im lặng, HH:MM.
+             */
+            ends: string;
+            /**
+             * Starts
+             * @description Bắt đầu im lặng, HH:MM.
+             */
+            starts: string;
+            /**
+             * Time Zone
+             * @description Múi giờ (tên IANA, ví dụ Asia/Ho_Chi_Minh).
+             */
+            time_zone: string;
+        };
         /** ReadinessResponse */
         ReadinessResponse: {
             /** Checks */
@@ -2018,6 +2881,13 @@ export interface components {
             };
             /** Status */
             status: string;
+        };
+        /** Recipient */
+        Recipient: {
+            /** Display Name */
+            display_name: string;
+            /** Email */
+            email: string;
         };
         /** RejectSupportGrantBody */
         RejectSupportGrantBody: {
@@ -2049,6 +2919,10 @@ export interface components {
         };
         /** RoleView */
         RoleView: {
+            /** Administrative */
+            administrative: boolean;
+            /** Assignable */
+            assignable: boolean;
             /** Key */
             key: string;
             /** Name */
@@ -2084,6 +2958,85 @@ export interface components {
             /** Worker Version */
             worker_version: string;
         };
+        /**
+         * SandboxMail
+         * @description A mail the sandbox holds, as the page lists it to reply to.
+         */
+        SandboxMail: {
+            /** Message Id */
+            message_id: string;
+            /** Sender */
+            sender: string;
+            /**
+             * Sent At
+             * Format: date-time
+             */
+            sent_at: string;
+            /** Subject */
+            subject: string;
+            /**
+             * To
+             * @default []
+             */
+            to: string[];
+        };
+        /**
+         * SandboxView
+         * @description Whether this stack has a mail sandbox, and whom a mail may go to.
+         */
+        SandboxView: {
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Max Bytes
+             * @default 10485760
+             */
+            max_bytes: number;
+            /**
+             * Max Files
+             * @default 5
+             */
+            max_files: number;
+            /** Recipients */
+            recipients: components["schemas"]["Recipient"][];
+        };
+        /** SentView */
+        SentView: {
+            /**
+             * Sent
+             * @default true
+             */
+            sent: boolean;
+        };
+        /** ServeTenantRequest */
+        ServeTenantRequest: {
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+        };
+        /**
+         * ServedWorkspaceView
+         * @description The company this deployment's the workers serve.
+         */
+        ServedWorkspaceView: {
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            workspace_id: string;
+        };
+        /** SetEnabledRequest */
+        SetEnabledRequest: {
+            /** Enabled */
+            enabled: boolean;
+        };
         /** SetManagerBody */
         SetManagerBody: {
             /** Manager User Id */
@@ -2098,6 +3051,11 @@ export interface components {
         SetPermissionSetsBody: {
             /** Permission Set Keys */
             permission_set_keys: string[];
+        };
+        /** SetupStatusView */
+        SetupStatusView: {
+            /** Needs Setup */
+            needs_setup: boolean;
         };
         /** SodRuleView */
         SodRuleView: {
@@ -2131,6 +3089,53 @@ export interface components {
             granted_by: string;
             /** Reason */
             reason: string;
+        };
+        /**
+         * StalledEventView
+         * @description An outbox event that spent its attempts: the kind of its error only,
+         *     never the text, which can carry what the failing statement held.
+         */
+        StalledEventView: {
+            /** Attempts */
+            attempts: number;
+            /** Error Kind */
+            error_kind: string;
+            /** Event Type */
+            event_type: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+        };
+        /**
+         * SubscriptionIn
+         * @description What the browser hands the portal when a person turns pushes on.
+         */
+        SubscriptionIn: {
+            /** Endpoint */
+            endpoint: string;
+            keys: components["schemas"]["SubscriptionKeys"];
+        };
+        /**
+         * SubscriptionKeys
+         * @description The browser's `PushSubscription.toJSON().keys`.
+         */
+        SubscriptionKeys: {
+            /** Auth */
+            auth: string;
+            /** P256Dh */
+            p256dh: string;
+        };
+        /** SupportAccessRequest */
+        SupportAccessRequest: {
+            /** Enabled */
+            enabled: boolean;
         };
         /** SupportGrantModel */
         SupportGrantModel: {
@@ -2263,6 +3268,16 @@ export interface components {
              */
             user_id: string;
         };
+        /** TemporaryPasswordView */
+        TemporaryPasswordView: {
+            /** Temporary Password */
+            temporary_password: string | null;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
         /** TenantMemberView */
         TenantMemberView: {
             /** Display Name */
@@ -2326,6 +3341,8 @@ export interface components {
             slug: string;
             /** Status */
             status: string;
+            /** Support Access */
+            support_access: boolean;
             /** Workspace Count */
             workspace_count: number;
         };
@@ -2404,6 +3421,8 @@ export interface components {
             permission_set_keys: string[];
             /** Role Keys */
             role_keys: string[];
+            /** Service */
+            service: boolean;
             /** Status */
             status: string;
             /**
@@ -2414,6 +3433,10 @@ export interface components {
         };
         /** WorkspaceMembershipModel */
         WorkspaceMembershipModel: {
+            /** Role Names */
+            role_names?: {
+                [key: string]: string;
+            };
             /** Roles */
             roles: string[];
             /** Scopes */
@@ -2484,6 +3507,181 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_accounts_api_v1_admin_accounts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginAccountView"][];
+                };
+            };
+        };
+    };
+    create_account_api_v1_admin_accounts_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Retrying with the same key returns the first response instead of acting twice; reusing it for a different request is a 409. */
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAccountRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedAccountView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_enabled_api_v1_admin_accounts__user_id__enabled_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Retrying with the same key returns the first response instead of acting twice; reusing it for a different request is a 409. */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetEnabledRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_password_api_v1_admin_accounts__user_id__password_reset_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Retrying with the same key returns the first response instead of acting twice; reusing it for a different request is a 409. */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemporaryPasswordView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_background_failures_api_v1_admin_background_failures_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StalledEventView"][];
+                };
+            };
+        };
+    };
+    retry_background_failure_api_v1_admin_background_failures__event_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_hierarchy_api_v1_admin_hierarchy_get: {
         parameters: {
             query?: never;
@@ -2561,6 +3759,114 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MemberRefView"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_mailboxes_api_v1_admin_mailboxes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailboxView"][];
+                };
+            };
+        };
+    };
+    list_member_grants_api_v1_admin_member_grants_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberGrantView"][];
+                };
+            };
+        };
+    };
+    grant_for_a_time_api_v1_admin_member_grants_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Retrying with the same key returns the first response instead of acting twice; reusing it for a different request is a 409. */
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrantForATimeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrantRefView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_member_grant_api_v1_admin_member_grants__grant_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Retrying with the same key returns the first response instead of acting twice; reusing it for a different request is a 409. */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                grant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -3063,7 +4369,69 @@ export interface operations {
             };
         };
     };
+    restore_workspace_api_v1_admin_workspaces__workspace_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_pending_api_v1_approvals_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Opaque cursor from a previous page. */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ApprovalView_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_decided_api_v1_approvals_decided_get: {
         parameters: {
             query?: {
                 limit?: number;
@@ -3127,6 +4495,37 @@ export interface operations {
             };
         };
     };
+    approval_candidates_api_v1_approvals__approval_id__candidates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalCandidateView"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     decide_api_v1_approvals__approval_id__decisions_post: {
         parameters: {
             query?: never;
@@ -3165,12 +4564,80 @@ export interface operations {
             };
         };
     };
+    nominate_api_v1_approvals__approval_id__nominate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NominationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approval_notices_api_v1_approvals__approval_id__notices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalNoticeView"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_events_api_v1_audit_events_get: {
         parameters: {
             query?: {
                 limit?: number;
                 /** @description Opaque cursor from a previous page. */
                 cursor?: string | null;
+                /** @description Only the events of this support grant. */
+                support_grant_id?: string | null;
             };
             header?: never;
             path?: never;
@@ -3307,104 +4774,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkspaceMemberView"][];
-                };
-            };
-        };
-    };
-    list_feedback_api_v1_feedback_get: {
-        parameters: {
-            query?: {
-                limit?: number;
-                /** @description Opaque cursor from a previous page. */
-                cursor?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Page_FeedbackView_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    submit_feedback_api_v1_feedback_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "multipart/form-data": components["schemas"]["Body_submit_feedback_api_v1_feedback_post"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    read_attachment_api_v1_feedback__feedback_id__attachments__attachment_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                feedback_id: string;
-                attachment_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3577,7 +4946,7 @@ export interface operations {
             };
         };
     };
-    me_api_v1_me_get: {
+    mail_signature_api_v1_me_mail_signature_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -3592,7 +4961,40 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MeResponse"];
+                    "application/json": components["schemas"]["MailSignatureView"];
+                };
+            };
+        };
+    };
+    set_mail_signature_api_v1_me_mail_signature_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailSignatureIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailSignatureView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3657,6 +5059,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_work_api_v1_my_work_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyWorkView"];
                 };
             };
         };
@@ -3798,6 +5220,79 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_plans_api_v1_platform_plans_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanView"][];
+                };
+            };
+        };
+    };
+    get_served_workspace_api_v1_platform_served_workspace_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServedWorkspaceView"] | null;
+                };
+            };
+        };
+    };
+    serve_tenant_api_v1_platform_served_workspace_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServeTenantRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServedWorkspaceView"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -4155,6 +5650,37 @@ export interface operations {
             };
         };
     };
+    list_org_admins_api_v1_platform_tenants__tenant_id__org_admins_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserRefView"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     assign_org_admin_api_v1_platform_tenants__tenant_id__org_admins_post: {
         parameters: {
             query?: never;
@@ -4178,6 +5704,69 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["UserRefView"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_org_admin_api_v1_platform_tenants__tenant_id__org_admins__user_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_support_access_api_v1_platform_tenants__tenant_id__support_access_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupportAccessRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -4235,6 +5824,190 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserRefView"][];
+                };
+            };
+        };
+    };
+    push_key_api_v1_push_key_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushKeyView"];
+                };
+            };
+        };
+    };
+    preferences_api_v1_push_preferences_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushPreferencesView"];
+                };
+            };
+        };
+    };
+    set_kind_api_v1_push_preferences_kinds__kind__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushChoiceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_quiet_hours_api_v1_push_quiet_hours_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuietHours"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_quiet_hours_api_v1_push_quiet_hours_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    subscribe_api_v1_push_subscription_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubscriptionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unsubscribe_api_v1_push_subscription_delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EndpointIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4348,6 +6121,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_first_account_api_v1_setup_account_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FirstAccountRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    claim_setup_api_v1_setup_claim_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClaimSetupRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    setup_status_api_v1_setup_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupStatusView"];
                 };
             };
         };
@@ -4550,6 +6405,123 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MySupportGrantModel"][];
+                };
+            };
+        };
+    };
+    sandbox_api_v1_test_mail_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxView"];
+                };
+            };
+        };
+    };
+    send_api_v1_test_mail_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_send_api_v1_test_mail_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SentView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_eml_api_v1_test_mail_eml_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_send_eml_api_v1_test_mail_eml_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SentView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replies_api_v1_test_mail_replies_get: {
+        parameters: {
+            query?: {
+                customer?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxMail"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

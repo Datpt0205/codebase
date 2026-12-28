@@ -45,12 +45,12 @@ PERMISSION_SET_ASSIGNMENTS = [
     ("dev|dieu.hoang", ["approver_boost"], "tenant-alpha"),
 ]
 
-# tenant-alpha is the first real tenant (FDX). Its slug/id stay "tenant-alpha"
+# tenant-alpha is the first real tenant (Alpha). Its slug/id stay "tenant-alpha"
 # so DW_API_DEFAULT_TENANT_ID and every seeded reference keep resolving; only the
 # display name changes. It carries the demo roster plus the real admin. The
 # ``plan_id`` points the tenant's entitlement at a plan row migration 0143 owns.
 TENANTS = [
-    {"slug": "tenant-alpha", "name": "FDX", "plan_id": "professional"},
+    {"slug": "tenant-alpha", "name": "Alpha", "plan_id": "professional"},
     {"slug": "tenant-beta", "name": "Công ty Beta", "plan_id": "basic"},
 ]
 

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { OPERATOR_LABEL, UNNAMED_ROLE, roleLabel, roleLabels } from "../roles";
@@ -18,6 +18,23 @@ function seededRoleKeys(): string[] {
   return [...block.matchAll(/\(\s*'([a-z_]+)'\s*,/g)].map((m) => m[1]!);
 }
 
+/** The role keys a bounded context seeds in its own migrations: its
+ * `_ROLES` tuples (`("<context>_lead", "<catalog name>", …)`). None until a
+ * context is added. */
+function contextRoleKeys(): string[] {
+  const dir = resolve(__dirname, "../../../../../db/migrations/versions");
+  const keys = new Set<string>();
+  for (const name of readdirSync(dir).filter((n) => n.endsWith(".py"))) {
+    const text = readFileSync(resolve(dir, name), "utf8");
+    const start = text.indexOf("_ROLES:");
+    if (start < 0) continue;
+    const block = text.slice(start, text.indexOf("\n)\n", start));
+    for (const m of block.matchAll(/\(\s*"([a-z]+_[a-z_]+)",/g))
+      keys.add(m[1]!);
+  }
+  return [...keys];
+}
+
 describe("role labels", () => {
   it("names every role the platform seeds, in Vietnamese, never by its key", () => {
     const keys = seededRoleKeys();
@@ -30,12 +47,21 @@ describe("role labels", () => {
     }
   });
 
+  it("names every role a bounded context seeds, in Vietnamese, never by its key", () => {
+    const keys = contextRoleKeys();
+    for (const key of keys) {
+      const label = roleLabel(key);
+      expect(label, key).not.toBe(UNNAMED_ROLE);
+      expect(label, key).not.toMatch(/_|admin/i);
+    }
+  });
+
   it("falls back to the catalog's name, then to a generic label, never the code", () => {
-    expect(roleLabel("sc_operator", "Điều phối chuỗi cung ứng")).toBe(
-      "Điều phối chuỗi cung ứng",
+    expect(roleLabel("xx_unlisted", "Vai riêng của khách")).toBe(
+      "Vai riêng của khách",
     );
-    expect(roleLabel("sc_operator")).toBe(UNNAMED_ROLE);
-    expect(roleLabels(["member", "sc_operator"])).toBe(
+    expect(roleLabel("xx_unlisted")).toBe(UNNAMED_ROLE);
+    expect(roleLabels(["member", "xx_unlisted"])).toBe(
       `Nhân viên, ${UNNAMED_ROLE}`,
     );
   });

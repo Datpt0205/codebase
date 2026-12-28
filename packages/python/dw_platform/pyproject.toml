@@ -12,8 +12,7 @@ dependencies = [
     "redis>=5,<6",
     # Keycloak's admin REST API (adapters/identity/keycloak_accounts.py).
     "httpx>=0.28,<1",
-    # A spreadsheet cell written as text, never a formula (`adapters/spreadsheet.py`):
-    # the range `dw_sales` declares.
+    # A spreadsheet cell written as text, never a formula (`adapters/spreadsheet.py`).
     "openpyxl>=3.1,<4",
     # Web Push (`adapters/web_push.py`): the sender, pinned
     # and measured against a local endpoint before it was depended on; the

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   App,
   Button,
@@ -22,7 +22,12 @@ import { RegionState } from "@dw/ui";
 import { formatDateTime } from "../../lib/dates";
 import { errorMessage } from "../../lib/error-message";
 import { apiClient } from "../../lib/session";
+import { useLoaded } from "../../lib/use-loaded";
 import { EmailPicker, type EmailOption } from "../email-picker";
+import { LoadError } from "../load-error";
+
+const readStaff = () => apiClient().listSupportStaff();
+const readRequests = () => apiClient().listSupportRequests();
 
 /**
  * The operators' side of customer-granted support access (ADR 0024): who is
@@ -32,38 +37,40 @@ import { EmailPicker, type EmailOption } from "../email-picker";
  */
 export function SupportConsole({
   emailOptions,
+  onPickEmail,
+  onPending,
 }: {
   emailOptions: EmailOption[];
+  /** An email box opened: the accounts are read again. */
+  onPickEmail: () => void;
+  /** How many requests wait for a person, for the page's tab. */
+  onPending?: (count: number) => void;
 }) {
-  const [staff, setStaff] = useState<SupportStaff[] | null>(null);
-  const [requests, setRequests] = useState<SupportRequest[] | null>(null);
-  const { message } = App.useApp();
-
-  const load = useCallback(() => {
-    apiClient()
-      .listSupportStaff()
-      .then(setStaff)
-      .catch((e: unknown) => {
-        setStaff([]);
-        message.error(errorMessage(e));
-      });
-    apiClient()
-      .listSupportRequests()
-      .then(setRequests)
-      .catch((e: unknown) => {
-        setRequests([]);
-        message.error(errorMessage(e));
-      });
-  }, [message]);
-
-  useEffect(load, [load]);
+  const staffRead = useLoaded(readStaff);
+  const requestsRead = useLoaded(readRequests);
+  const staff = staffRead.data;
+  const requests = requestsRead.data;
+  const load = () => {
+    void staffRead.reload();
+    void requestsRead.reload();
+  };
+  useEffect(() => {
+    if (requests !== null) onPending?.(requests.length);
+  }, [requests, onPending]);
 
   return (
     <>
-      <SupportRequestsCard requests={requests} staff={staff} onChanged={load} />
+      <SupportRequestsCard
+        requests={requests}
+        loadError={requestsRead.error}
+        staff={staff}
+        onChanged={load}
+      />
       <SupportStaffCard
         staff={staff}
+        loadError={staffRead.error}
         emailOptions={emailOptions}
+        onPickEmail={onPickEmail}
         onChanged={load}
       />
     </>
@@ -72,10 +79,12 @@ export function SupportConsole({
 
 function SupportRequestsCard({
   requests,
+  loadError,
   staff,
   onChanged,
 }: {
   requests: SupportRequest[] | null;
+  loadError: unknown;
   staff: SupportStaff[] | null;
   onChanged: () => void;
 }) {
@@ -109,13 +118,16 @@ function SupportRequestsCard({
   }));
 
   return (
-    <Card title="Yêu cầu hỗ trợ chờ giao người">
+    <Card title="Yêu cầu chờ giao người">
       <Typography.Paragraph type="secondary">
         Quyền khách đã cấp, chờ đội vận hành chọn một nhân viên hỗ trợ. Quyền
         bắt đầu tính giờ từ lúc giao.
       </Typography.Paragraph>
+      {loadError != null && (
+        <LoadError error={loadError} onRetry={onChanged} compact />
+      )}
       {requests === null ? (
-        <RegionState kind="loading" compact />
+        loadError == null && <RegionState kind="loading" compact />
       ) : requests.length === 0 ? (
         <RegionState
           kind="empty"
@@ -208,11 +220,16 @@ function SupportRequestsCard({
 
 function SupportStaffCard({
   staff,
+  loadError,
   emailOptions,
+  onPickEmail,
   onChanged,
 }: {
   staff: SupportStaff[] | null;
+  loadError: unknown;
   emailOptions: EmailOption[];
+  /** An email box opened: the accounts are read again. */
+  onPickEmail: () => void;
   onChanged: () => void;
 }) {
   const { message, modal } = App.useApp();
@@ -260,7 +277,7 @@ function SupportStaffCard({
   };
 
   return (
-    <Card title="Nhân viên hỗ trợ">
+    <Card title="Đội hỗ trợ">
       <Flex vertical gap="middle">
         <Typography.Text type="secondary">
           Người được giao quyền hỗ trợ của khách. Họ không thể là thành viên của
@@ -275,6 +292,7 @@ function SupportStaffCard({
               value={email}
               onChange={setEmail}
               options={emailOptions}
+              onOpen={onPickEmail}
               placeholder="Chọn hoặc gõ email…"
             />
           </Flex>
@@ -299,8 +317,11 @@ function SupportStaffCard({
             Thêm vào đội hỗ trợ
           </Button>
         </Flex>
+        {loadError != null && (
+          <LoadError error={loadError} onRetry={onChanged} compact />
+        )}
         {staff === null ? (
-          <RegionState kind="loading" compact />
+          loadError == null && <RegionState kind="loading" compact />
         ) : staff.length === 0 ? (
           <RegionState kind="empty" compact title="Chưa có nhân viên hỗ trợ" />
         ) : (

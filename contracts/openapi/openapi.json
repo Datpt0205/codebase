@@ -51,6 +51,55 @@
         "title": "AddSupportStaffRequest",
         "type": "object"
       },
+      "ApprovalCandidateView": {
+        "description": "A colleague the approval may be handed to.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name"
+        ],
+        "title": "ApprovalCandidateView",
+        "type": "object"
+      },
+      "ApprovalNoticeView": {
+        "description": "One person the `approval_followups` lane told of this approval: by name, never by id.",
+        "properties": {
+          "recipient_name": {
+            "title": "Recipient Name",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "remind",
+              "escalate"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "told_at": {
+            "format": "date-time",
+            "title": "Told At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "recipient_name",
+          "told_at"
+        ],
+        "title": "ApprovalNoticeView",
+        "type": "object"
+      },
       "ApprovalView": {
         "properties": {
           "approval_type": {
@@ -85,10 +134,35 @@
             ],
             "title": "Decided At"
           },
+          "hand_over_refusal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HandoverRefusal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "nominated_to_me": {
+            "title": "Nominated To Me",
+            "type": "boolean"
+          },
+          "nominee_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nominee Name"
           },
           "payload": {
             "additionalProperties": true,
@@ -98,6 +172,10 @@
           "reason": {
             "title": "Reason",
             "type": "string"
+          },
+          "refused_as_maker": {
+            "title": "Refused As Maker",
+            "type": "boolean"
           },
           "requested_by_me": {
             "title": "Requested By Me",
@@ -147,7 +225,11 @@
           "requires_comment",
           "required_scope",
           "can_decide",
-          "requested_by_me"
+          "requested_by_me",
+          "refused_as_maker",
+          "nominee_name",
+          "nominated_to_me",
+          "hand_over_refusal"
         ],
         "title": "ApprovalView",
         "type": "object"
@@ -223,16 +305,39 @@
         "title": "AssignedSupportGrantView",
         "type": "object"
       },
+      "AuditActorKind": {
+        "description": "Who the actor of an event was, as the customer's trail shows it.\n\n`support` is a member of the support team acting under a grant: the event\nnames the grant (`details.support_grant_id`) AND its actor is the person\nthat grant was assigned to. The grant id alone is not enough, because the\ncustomer's own request, approval and revocation of a grant carry it too and\nwere done by the customer's people.",
+        "enum": [
+          "user",
+          "support"
+        ],
+        "title": "AuditActorKind",
+        "type": "string"
+      },
       "AuditEventView": {
-        "description": "One audit row as the screen shows it.\n\n``actor_id`` is here because it was the one thing the table could not show:\nthe column exists on the row and is not inside ``details``, so dropping it\nfrom this view made \"who did this\" unanswerable from the UI for every action,\nnot only sharing (spec 03.1 BR10 names it explicitly).",
+        "description": "One audit row as the screen shows it.\n\n``actor_id`` is here because it was the one thing the table could not show:\nthe column exists on the row and is not inside ``details``, so dropping it\nfrom this view made \"who did this\" unanswerable from the UI for every action,\nnot only sharing (spec 03.1 BR10 names it explicitly).\n\n``actor_display_name`` is the actor's name today (``None`` for an actor\nthat is no user, such as a background lane), and ``actor_kind`` says\nwhether the actor was the support team acting under a grant: support\nstaff are no member of the customer's, so a name alone would not say it.",
         "properties": {
           "action": {
             "title": "Action",
             "type": "string"
           },
+          "actor_display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Display Name"
+          },
           "actor_id": {
             "title": "Actor Id",
             "type": "string"
+          },
+          "actor_kind": {
+            "$ref": "#/components/schemas/AuditActorKind"
           },
           "details": {
             "additionalProperties": true,
@@ -277,6 +382,8 @@
         },
         "required": [
           "actor_id",
+          "actor_display_name",
+          "actor_kind",
           "action",
           "resource_type",
           "resource_id",
@@ -288,59 +395,98 @@
         "title": "AuditEventView",
         "type": "object"
       },
-      "Body_submit_feedback_api_v1_feedback_post": {
+      "Body_send_api_v1_test_mail_post": {
         "properties": {
-          "images": {
-            "default": [],
-            "items": {
-              "contentMediaType": "application/octet-stream",
-              "type": "string"
-            },
-            "title": "Images",
-            "type": "array"
-          },
-          "message": {
-            "maxLength": 4000,
-            "minLength": 1,
-            "title": "Message",
+          "body": {
+            "default": "",
+            "title": "Body",
             "type": "string"
           },
-          "module": {
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Module",
-            "type": "string"
-          },
-          "page_path": {
+          "files": {
             "anyOf": [
               {
-                "maxLength": 512,
+                "items": {
+                  "contentMediaType": "application/octet-stream",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files"
+          },
+          "from_address": {
+            "title": "From Address",
+            "type": "string"
+          },
+          "from_name": {
+            "default": "",
+            "title": "From Name",
+            "type": "string"
+          },
+          "in_reply_to": {
+            "anyOf": [
+              {
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Page Path"
+            "title": "In Reply To"
           },
-          "suggestion": {
-            "anyOf": [
-              {
-                "maxLength": 4000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Suggestion"
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "to": {
+            "title": "To",
+            "type": "string"
           }
         },
         "required": [
-          "module",
-          "message"
+          "from_address",
+          "to",
+          "subject"
         ],
-        "title": "Body_submit_feedback_api_v1_feedback_post",
+        "title": "Body_send_api_v1_test_mail_post",
+        "type": "object"
+      },
+      "Body_send_eml_api_v1_test_mail_eml_post": {
+        "properties": {
+          "as_new": {
+            "default": false,
+            "title": "As New",
+            "type": "boolean"
+          },
+          "eml": {
+            "contentMediaType": "application/octet-stream",
+            "title": "Eml",
+            "type": "string"
+          },
+          "in_reply_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Reply To"
+          },
+          "to": {
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to",
+          "eml"
+        ],
+        "title": "Body_send_eml_api_v1_test_mail_eml_post",
         "type": "object"
       },
       "Body_upload_document_api_v1_knowledge_documents_post": {
@@ -450,6 +596,60 @@
         "title": "CancelResult",
         "type": "object"
       },
+      "ClaimSetupRequest": {
+        "properties": {
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "company_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Company Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "company_name"
+        ],
+        "title": "ClaimSetupRequest",
+        "type": "object"
+      },
+      "CreateAccountRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "maxLength": 120,
+            "minLength": 4,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "maxLength": 320,
+            "minLength": 3,
+            "title": "Email",
+            "type": "string"
+          },
+          "memberships": {
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceRolesBody"
+            },
+            "minItems": 1,
+            "title": "Memberships",
+            "type": "array"
+          }
+        },
+        "required": [
+          "display_name",
+          "email",
+          "memberships"
+        ],
+        "title": "CreateAccountRequest",
+        "type": "object"
+      },
       "CreateTenantRequest": {
         "properties": {
           "name": {
@@ -495,6 +695,49 @@
         "title": "CreateWorkspaceBody",
         "type": "object"
       },
+      "CreatedAccountView": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "temporary_password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temporary Password"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "email",
+          "display_name",
+          "temporary_password"
+        ],
+        "title": "CreatedAccountView",
+        "type": "object"
+      },
       "DecisionRequest": {
         "additionalProperties": false,
         "properties": {
@@ -518,8 +761,38 @@
           },
           "comment": {
             "default": "",
+            "maxLength": 2000,
             "title": "Comment",
             "type": "string"
+          },
+          "reasons": {
+            "maxProperties": 100,
+            "patternProperties": {
+              "^[a-z0-9_:.-]+$": {
+                "maxLength": 1000,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "maxLength": 64,
+              "minLength": 1
+            },
+            "title": "Reasons",
+            "type": "object"
+          },
+          "subject_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject Version"
           }
         },
         "required": [
@@ -644,102 +917,111 @@
         "title": "DevSessionResponse",
         "type": "object"
       },
-      "FeedbackAttachmentView": {
+      "EndpointIn": {
+        "additionalProperties": false,
+        "description": "A subscription named by its endpoint, to turn it off.",
         "properties": {
-          "content_type": {
-            "title": "Content Type",
+          "endpoint": {
+            "maxLength": 2048,
+            "minLength": 12,
+            "title": "Endpoint",
             "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "size_bytes": {
-            "title": "Size Bytes",
-            "type": "integer"
           }
         },
         "required": [
-          "id",
-          "content_type",
-          "size_bytes"
+          "endpoint"
         ],
-        "title": "FeedbackAttachmentView",
+        "title": "EndpointIn",
         "type": "object"
       },
-      "FeedbackView": {
+      "FirstAccountRequest": {
+        "additionalProperties": false,
         "properties": {
-          "attachments": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/FeedbackAttachmentView"
-            },
-            "title": "Attachments",
-            "type": "array"
-          },
-          "author_name": {
-            "title": "Author Name",
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
             "type": "string"
           },
-          "category": {
-            "title": "Category",
+          "display_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Display Name",
             "type": "string"
           },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
+          "email": {
+            "maxLength": 254,
+            "minLength": 3,
+            "title": "Email",
             "type": "string"
           },
-          "id": {
-            "title": "Id",
+          "password": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Password",
             "type": "string"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "module": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Module"
-          },
-          "page_path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Page Path"
-          },
-          "suggestion": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Suggestion"
           }
         },
         "required": [
-          "id",
-          "author_name",
-          "category",
-          "message",
-          "created_at"
+          "code",
+          "display_name",
+          "email",
+          "password"
         ],
-        "title": "FeedbackView",
+        "title": "FirstAccountRequest",
+        "type": "object"
+      },
+      "GrantForATimeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "on_behalf_of": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Behalf Of"
+          },
+          "permission_set_key": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Permission Set Key",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          },
+          "valid_from": {
+            "format": "date-time",
+            "title": "Valid From",
+            "type": "string"
+          },
+          "valid_until": {
+            "format": "date-time",
+            "title": "Valid Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "permission_set_key",
+          "valid_from",
+          "valid_until",
+          "reason"
+        ],
+        "title": "GrantForATimeRequest",
         "type": "object"
       },
       "GrantMemberRequest": {
@@ -775,6 +1057,39 @@
         "title": "GrantMemberRequest",
         "type": "object"
       },
+      "GrantPersonView": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "display_name"
+        ],
+        "title": "GrantPersonView",
+        "type": "object"
+      },
+      "GrantRefView": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "GrantRefView",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -787,6 +1102,17 @@
         },
         "title": "HTTPValidationError",
         "type": "object"
+      },
+      "HandoverRefusal": {
+        "description": "Why the caller may not hand this approval over; the page says it in\nwords and the write raises it.",
+        "enum": [
+          "decided",
+          "maker",
+          "not_a_decider",
+          "type_not_handed_over"
+        ],
+        "title": "HandoverRefusal",
+        "type": "string"
       },
       "HealthResponse": {
         "properties": {
@@ -1162,64 +1488,313 @@
         "title": "KnowledgeDocumentView",
         "type": "object"
       },
-      "MeResponse": {
+      "LoginAccountView": {
         "properties": {
-          "clearance": {
-            "title": "Clearance",
+          "email": {
+            "title": "Email",
             "type": "string"
           },
-          "feature_flags": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Feature Flags",
-            "type": "array"
-          },
-          "plan_id": {
-            "title": "Plan Id",
-            "type": "string"
-          },
-          "principal_id": {
-            "format": "uuid",
-            "title": "Principal Id",
-            "type": "string"
-          },
-          "roles": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Roles",
-            "type": "array"
-          },
-          "scopes": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Scopes",
-            "type": "array"
-          },
-          "tenant_id": {
-            "format": "uuid",
-            "title": "Tenant Id",
-            "type": "string"
-          },
-          "workspace_id": {
-            "format": "uuid",
-            "title": "Workspace Id",
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "email",
+          "enabled"
+        ],
+        "title": "LoginAccountView",
+        "type": "object"
+      },
+      "MailSignatureIn": {
+        "additionalProperties": false,
+        "properties": {
+          "signature": {
+            "maxLength": 2000,
+            "title": "Signature",
             "type": "string"
           }
         },
         "required": [
-          "tenant_id",
-          "workspace_id",
-          "principal_id",
-          "roles",
-          "scopes",
-          "clearance",
-          "plan_id",
-          "feature_flags"
+          "signature"
         ],
-        "title": "MeResponse",
+        "title": "MailSignatureIn",
+        "type": "object"
+      },
+      "MailSignatureView": {
+        "properties": {
+          "appended": {
+            "title": "Appended",
+            "type": "string"
+          },
+          "max_length": {
+            "default": 1000,
+            "title": "Max Length",
+            "type": "integer"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signature"
+          }
+        },
+        "required": [
+          "signature",
+          "appended"
+        ],
+        "title": "MailSignatureView",
+        "type": "object"
+      },
+      "MailboxSendView": {
+        "properties": {
+          "context": {
+            "title": "Context",
+            "type": "string"
+          },
+          "last_failed": {
+            "anyOf": [
+              {
+                "enum": [
+                  "not_connected",
+                  "write_failed",
+                  "flow_failed",
+                  "no_receipt",
+                  "withdrawn"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Failed"
+          },
+          "last_failed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Failed At"
+          },
+          "last_sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sent At"
+          }
+        },
+        "required": [
+          "context",
+          "last_sent_at",
+          "last_failed_at",
+          "last_failed"
+        ],
+        "title": "MailboxSendView",
+        "type": "object"
+      },
+      "MailboxView": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "last_mail_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Mail At"
+          },
+          "mailbox": {
+            "title": "Mailbox",
+            "type": "string"
+          },
+          "outbox_connected": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outbox Connected"
+          },
+          "quiet_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiet Since"
+          },
+          "read_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Read By",
+            "type": "array"
+          },
+          "sends": {
+            "items": {
+              "$ref": "#/components/schemas/MailboxSendView"
+            },
+            "title": "Sends",
+            "type": "array"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          },
+          "watched_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watched Since"
+          }
+        },
+        "required": [
+          "user_id",
+          "display_name",
+          "mailbox",
+          "read_by",
+          "watched_since",
+          "last_mail_at",
+          "quiet_since",
+          "outbox_connected",
+          "sends"
+        ],
+        "title": "MailboxView",
+        "type": "object"
+      },
+      "MemberGrantView": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "granted_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GrantPersonView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "grantee": {
+            "$ref": "#/components/schemas/GrantPersonView"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "on_behalf_of": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GrantPersonView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "permission_set_key": {
+            "title": "Permission Set Key",
+            "type": "string"
+          },
+          "permission_set_name": {
+            "title": "Permission Set Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "state": {
+            "enum": [
+              "upcoming",
+              "active",
+              "ended",
+              "revoked"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "valid_from": {
+            "format": "date-time",
+            "title": "Valid From",
+            "type": "string"
+          },
+          "valid_until": {
+            "format": "date-time",
+            "title": "Valid Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "grantee",
+          "permission_set_key",
+          "permission_set_name",
+          "valid_from",
+          "valid_until",
+          "on_behalf_of",
+          "reason",
+          "granted_by",
+          "created_at",
+          "revoked_at",
+          "state"
+        ],
+        "title": "MemberGrantView",
         "type": "object"
       },
       "MemberMembershipsView": {
@@ -1444,6 +2019,18 @@
             "title": "Valid From",
             "type": "string"
           },
+          "valid_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
+          },
           "worker_id": {
             "title": "Worker Id",
             "type": "string"
@@ -1539,6 +2126,13 @@
             "title": "Scope Set Label",
             "type": "string"
           },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
           "state": {
             "title": "State",
             "type": "string"
@@ -1574,12 +2168,114 @@
           "resource_label",
           "scope_set_key",
           "scope_set_label",
+          "scopes",
           "state",
           "activated_at",
           "expires_at",
           "revoked_at"
         ],
         "title": "MySupportGrantModel",
+        "type": "object"
+      },
+      "MyWorkItemView": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "due": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "late": {
+            "title": "Late",
+            "type": "boolean"
+          },
+          "link": {
+            "title": "Link",
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          }
+        },
+        "required": [
+          "source",
+          "kind",
+          "id",
+          "action",
+          "subject",
+          "due",
+          "late",
+          "since",
+          "link"
+        ],
+        "title": "MyWorkItemView",
+        "type": "object"
+      },
+      "MyWorkView": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MyWorkItemView"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "more": {
+            "items": {
+              "type": "string"
+            },
+            "title": "More",
+            "type": "array"
+          },
+          "unanswered": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unanswered",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "unanswered",
+          "more"
+        ],
+        "title": "MyWorkView",
         "type": "object"
       },
       "NewTenantView": {
@@ -1610,6 +2306,55 @@
           "name"
         ],
         "title": "NewTenantView",
+        "type": "object"
+      },
+      "NominationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "nominee_id": {
+            "format": "uuid",
+            "title": "Nominee Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nominee_id"
+        ],
+        "title": "NominationRequest",
+        "type": "object"
+      },
+      "NotificationKindChoice": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "push": {
+            "title": "Push",
+            "type": "boolean"
+          },
+          "required": {
+            "anyOf": [
+              {
+                "enum": [
+                  "approval",
+                  "erp_write"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Required"
+          }
+        },
+        "required": [
+          "code",
+          "push",
+          "required"
+        ],
+        "title": "NotificationKindChoice",
         "type": "object"
       },
       "NotificationView": {
@@ -1841,35 +2586,6 @@
         "title": "Page",
         "type": "object"
       },
-      "Page_FeedbackView_": {
-        "description": "A page of results and the cursor that continues it.\n\n``next_cursor`` is ``None`` on the last page, and that — not an empty\n``items`` — is the client's stop condition: a filtered listing can return an\nempty page in the middle of a run and still have more rows behind it.",
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/FeedbackView"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor"
-        ],
-        "title": "Page",
-        "type": "object"
-      },
       "Page_KnowledgeDocumentView_": {
         "description": "A page of results and the cursor that continues it.\n\n``next_cursor`` is ``None`` on the last page, and that — not an empty\n``items`` — is the client's stop condition: a filtered listing can return an\nempty page in the middle of a run and still have more rows behind it.",
         "properties": {
@@ -1954,6 +2670,136 @@
         "title": "PermissionSetView",
         "type": "object"
       },
+      "PlanView": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "runs_per_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runs Per Day"
+          }
+        },
+        "required": [
+          "plan_id",
+          "name",
+          "runs_per_day"
+        ],
+        "title": "PlanView",
+        "type": "object"
+      },
+      "PushChoiceIn": {
+        "additionalProperties": false,
+        "properties": {
+          "push": {
+            "title": "Push",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "push"
+        ],
+        "title": "PushChoiceIn",
+        "type": "object"
+      },
+      "PushKeyView": {
+        "description": "Whether pushes are on in this deployment, and the VAPID public key the\nbrowser subscribes with (`applicationServerKey`).",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "public_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public Key"
+          }
+        },
+        "required": [
+          "enabled",
+          "public_key"
+        ],
+        "title": "PushKeyView",
+        "type": "object"
+      },
+      "PushPreferencesView": {
+        "properties": {
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationKindChoice"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "quiet": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuietHours"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kinds",
+          "quiet"
+        ],
+        "title": "PushPreferencesView",
+        "type": "object"
+      },
+      "QuietHours": {
+        "additionalProperties": false,
+        "description": "A daily time, ``starts`` to ``ends`` local time in ``time_zone``,\nwhen no push leaves. ``starts`` after ``ends`` spans midnight.",
+        "properties": {
+          "ends": {
+            "description": "Hết im lặng, HH:MM.",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "Ends",
+            "type": "string"
+          },
+          "starts": {
+            "description": "Bắt đầu im lặng, HH:MM.",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "Starts",
+            "type": "string"
+          },
+          "time_zone": {
+            "description": "Múi giờ (tên IANA, ví dụ Asia/Ho_Chi_Minh).",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z_]+(/[A-Za-z0-9_+-]+)*$",
+            "title": "Time Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "starts",
+          "ends",
+          "time_zone"
+        ],
+        "title": "QuietHours",
+        "type": "object"
+      },
       "ReadinessResponse": {
         "properties": {
           "checks": {
@@ -1973,6 +2819,24 @@
           "checks"
         ],
         "title": "ReadinessResponse",
+        "type": "object"
+      },
+      "Recipient": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "display_name"
+        ],
+        "title": "Recipient",
         "type": "object"
       },
       "RejectSupportGrantBody": {
@@ -2070,6 +2934,14 @@
       },
       "RoleView": {
         "properties": {
+          "administrative": {
+            "title": "Administrative",
+            "type": "boolean"
+          },
+          "assignable": {
+            "title": "Assignable",
+            "type": "boolean"
+          },
           "key": {
             "title": "Key",
             "type": "string"
@@ -2089,7 +2961,9 @@
         "required": [
           "key",
           "name",
-          "scopes"
+          "scopes",
+          "administrative",
+          "assignable"
         ],
         "title": "RoleView",
         "type": "object"
@@ -2179,6 +3053,137 @@
         "title": "RunView",
         "type": "object"
       },
+      "SandboxMail": {
+        "description": "A mail the sandbox holds, as the page lists it to reply to.",
+        "properties": {
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "sender": {
+            "title": "Sender",
+            "type": "string"
+          },
+          "sent_at": {
+            "format": "date-time",
+            "title": "Sent At",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "to": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "To",
+            "type": "array"
+          }
+        },
+        "required": [
+          "message_id",
+          "subject",
+          "sender",
+          "sent_at"
+        ],
+        "title": "SandboxMail",
+        "type": "object"
+      },
+      "SandboxView": {
+        "description": "Whether this stack has a mail sandbox, and whom a mail may go to.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "max_bytes": {
+            "default": 10485760,
+            "title": "Max Bytes",
+            "type": "integer"
+          },
+          "max_files": {
+            "default": 5,
+            "title": "Max Files",
+            "type": "integer"
+          },
+          "recipients": {
+            "items": {
+              "$ref": "#/components/schemas/Recipient"
+            },
+            "title": "Recipients",
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "recipients"
+        ],
+        "title": "SandboxView",
+        "type": "object"
+      },
+      "SentView": {
+        "properties": {
+          "sent": {
+            "default": true,
+            "title": "Sent",
+            "type": "boolean"
+          }
+        },
+        "title": "SentView",
+        "type": "object"
+      },
+      "ServeTenantRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "tenant_id": {
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant_id"
+        ],
+        "title": "ServeTenantRequest",
+        "type": "object"
+      },
+      "ServedWorkspaceView": {
+        "description": "The company this deployment's the workers serve.",
+        "properties": {
+          "tenant_id": {
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant_id",
+          "workspace_id"
+        ],
+        "title": "ServedWorkspaceView",
+        "type": "object"
+      },
+      "SetEnabledRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "SetEnabledRequest",
+        "type": "object"
+      },
       "SetManagerBody": {
         "properties": {
           "manager_user_id": {
@@ -2228,6 +3233,19 @@
           "permission_set_keys"
         ],
         "title": "SetPermissionSetsBody",
+        "type": "object"
+      },
+      "SetupStatusView": {
+        "properties": {
+          "needs_setup": {
+            "title": "Needs Setup",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "needs_setup"
+        ],
+        "title": "SetupStatusView",
         "type": "object"
       },
       "SodRuleView": {
@@ -2329,6 +3347,101 @@
           "confirmed_at"
         ],
         "title": "SodWaiverView",
+        "type": "object"
+      },
+      "StalledEventView": {
+        "description": "An outbox event that spent its attempts: the kind of its error only,\nnever the text, which can carry what the failing statement held.",
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "error_kind": {
+            "title": "Error Kind",
+            "type": "string"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "event_type",
+          "occurred_at",
+          "attempts",
+          "error_kind"
+        ],
+        "title": "StalledEventView",
+        "type": "object"
+      },
+      "SubscriptionIn": {
+        "description": "What the browser hands the portal when a person turns pushes on.",
+        "properties": {
+          "endpoint": {
+            "maxLength": 2048,
+            "minLength": 12,
+            "title": "Endpoint",
+            "type": "string"
+          },
+          "keys": {
+            "$ref": "#/components/schemas/SubscriptionKeys"
+          }
+        },
+        "required": [
+          "endpoint",
+          "keys"
+        ],
+        "title": "SubscriptionIn",
+        "type": "object"
+      },
+      "SubscriptionKeys": {
+        "additionalProperties": false,
+        "description": "The browser's `PushSubscription.toJSON().keys`.",
+        "properties": {
+          "auth": {
+            "maxLength": 32,
+            "minLength": 16,
+            "pattern": "^[A-Za-z0-9_-]+={0,2}$",
+            "title": "Auth",
+            "type": "string"
+          },
+          "p256dh": {
+            "maxLength": 100,
+            "minLength": 80,
+            "pattern": "^[A-Za-z0-9_-]+={0,2}$",
+            "title": "P256Dh",
+            "type": "string"
+          }
+        },
+        "required": [
+          "p256dh",
+          "auth"
+        ],
+        "title": "SubscriptionKeys",
+        "type": "object"
+      },
+      "SupportAccessRequest": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "SupportAccessRequest",
         "type": "object"
       },
       "SupportGrantModel": {
@@ -2685,6 +3798,32 @@
         "title": "SupportStaffView",
         "type": "object"
       },
+      "TemporaryPasswordView": {
+        "properties": {
+          "temporary_password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temporary Password"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "temporary_password"
+        ],
+        "title": "TemporaryPasswordView",
+        "type": "object"
+      },
       "TenantMemberView": {
         "properties": {
           "display_name": {
@@ -2838,6 +3977,10 @@
             "title": "Status",
             "type": "string"
           },
+          "support_access": {
+            "title": "Support Access",
+            "type": "boolean"
+          },
           "workspace_count": {
             "title": "Workspace Count",
             "type": "integer"
@@ -2851,7 +3994,8 @@
           "plan_id",
           "workspace_count",
           "member_count",
-          "created_at"
+          "created_at",
+          "support_access"
         ],
         "title": "TenantView",
         "type": "object"
@@ -3092,6 +4236,10 @@
             "title": "Role Keys",
             "type": "array"
           },
+          "service": {
+            "title": "Service",
+            "type": "boolean"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -3109,13 +4257,21 @@
           "role_keys",
           "permission_set_keys",
           "department",
-          "status"
+          "status",
+          "service"
         ],
         "title": "WorkspaceMemberView",
         "type": "object"
       },
       "WorkspaceMembershipModel": {
         "properties": {
+          "role_names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Role Names",
+            "type": "object"
+          },
           "roles": {
             "items": {
               "type": "string"
@@ -3259,6 +4415,280 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/admin/accounts": {
+      "get": {
+        "description": "The sign-in accounts this tenant created, and whether each may sign in.",
+        "operationId": "list_accounts_api_v1_admin_accounts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LoginAccountView"
+                  },
+                  "title": "Response List Accounts Api V1 Admin Accounts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Accounts",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "description": "Create the person, their roles and their sign-in account, with a\ntemporary password they must change at their first sign-in.",
+        "operationId": "create_account_api_v1_admin_accounts_post",
+        "parameters": [
+          {
+            "description": "Optional. Retrying with the same key returns the first response instead of acting twice; reusing it for a different request is a 409.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional. Retrying with the same key returns the first response instead of acting twice; reusing it for a different request is a 409.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedAccountView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Account",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/accounts/{user_id}/enabled": {
+      "put": {
+        "description": "Lock (and end the open sessions of) or unlock a person's sign-in.",
+        "operationId": "set_enabled_api_v1_admin_accounts__user_id__enabled_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional. Retrying with the same key returns the first response instead of acting twice; reusing it for a different request is a 409.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional. Retrying with the same key returns the first response instead of acting twice; reusing it for a different request is a 409.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetEnabledRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Enabled",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/accounts/{user_id}/password-reset": {
+      "post": {
+        "description": "A new temporary password; the old one stops working at once.",
+        "operationId": "reset_password_api_v1_admin_accounts__user_id__password_reset_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional. Retrying with the same key returns the first response instead of acting twice; reusing it for a different request is a 409.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional. Retrying with the same key returns the first response instead of acting twice; reusing it for a different request is a 409.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemporaryPasswordView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reset Password",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/background-failures": {
+      "get": {
+        "operationId": "list_background_failures_api_v1_admin_background_failures_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StalledEventView"
+                  },
+                  "title": "Response List Background Failures Api V1 Admin Background Failures Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Background Failures",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/background-failures/{event_id}/retry": {
+      "post": {
+        "operationId": "retry_background_failure_api_v1_admin_background_failures__event_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry Background Failure",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/hierarchy": {
       "get": {
         "description": "The org chart: every member of the workspace and who they report to.",
@@ -3388,6 +4818,171 @@
           }
         },
         "summary": "Invite Member",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/mailboxes": {
+      "get": {
+        "description": "The workspace's members whose mail a DW reads, by name, each with its\ninbound folder, outbound folder and last sends.",
+        "operationId": "list_mailboxes_api_v1_admin_mailboxes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MailboxView"
+                  },
+                  "title": "Response List Mailboxes Api V1 Admin Mailboxes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Mailboxes",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/member-grants": {
+      "get": {
+        "description": "Every grant of the caller's workspace, newest first.",
+        "operationId": "list_member_grants_api_v1_admin_member_grants_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MemberGrantView"
+                  },
+                  "title": "Response List Member Grants Api V1 Admin Member Grants Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Member Grants",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "grant_for_a_time_api_v1_admin_member_grants_post",
+        "parameters": [
+          {
+            "description": "Optional. Retrying with the same key returns the first response instead of acting twice; reusing it for a different request is a 409.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional. Retrying with the same key returns the first response instead of acting twice; reusing it for a different request is a 409.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantForATimeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantRefView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Grant For A Time",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/member-grants/{grant_id}/revoke": {
+      "post": {
+        "operationId": "revoke_member_grant_api_v1_admin_member_grants__grant_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "grant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Grant Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional. Retrying with the same key returns the first response instead of acting twice; reusing it for a different request is a 409.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional. Retrying with the same key returns the first response instead of acting twice; reusing it for a different request is a 409.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Member Grant",
         "tags": [
           "admin"
         ]
@@ -4083,6 +5678,42 @@
         ]
       }
     },
+    "/api/v1/admin/workspaces/{workspace_id}/restore": {
+      "post": {
+        "operationId": "restore_workspace_api_v1_admin_workspaces__workspace_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Workspace",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/approvals": {
       "get": {
         "operationId": "list_pending_api_v1_approvals_get",
@@ -4146,6 +5777,69 @@
         ]
       }
     },
+    "/api/v1/approvals/decided": {
+      "get": {
+        "operationId": "list_decided_api_v1_approvals_decided_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Opaque cursor from a previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Opaque cursor from a previous page.",
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ApprovalView_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Decided",
+        "tags": [
+          "approvals"
+        ]
+      }
+    },
     "/api/v1/approvals/{approval_id}": {
       "get": {
         "operationId": "get_approval_api_v1_approvals__approval_id__get",
@@ -4184,6 +5878,53 @@
           }
         },
         "summary": "Get Approval",
+        "tags": [
+          "approvals"
+        ]
+      }
+    },
+    "/api/v1/approvals/{approval_id}/candidates": {
+      "get": {
+        "operationId": "approval_candidates_api_v1_approvals__approval_id__candidates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "approval_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Approval Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ApprovalCandidateView"
+                  },
+                  "title": "Response Approval Candidates Api V1 Approvals  Approval Id  Candidates Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approval Candidates",
         "tags": [
           "approvals"
         ]
@@ -4260,6 +6001,106 @@
         ]
       }
     },
+    "/api/v1/approvals/{approval_id}/nominate": {
+      "post": {
+        "operationId": "nominate_api_v1_approvals__approval_id__nominate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "approval_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Approval Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NominationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Nominate",
+        "tags": [
+          "approvals"
+        ]
+      }
+    },
+    "/api/v1/approvals/{approval_id}/notices": {
+      "get": {
+        "operationId": "approval_notices_api_v1_approvals__approval_id__notices_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "approval_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Approval Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ApprovalNoticeView"
+                  },
+                  "title": "Response Approval Notices Api V1 Approvals  Approval Id  Notices Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approval Notices",
+        "tags": [
+          "approvals"
+        ]
+      }
+    },
     "/api/v1/audit/events": {
       "get": {
         "operationId": "list_events_api_v1_audit_events_get",
@@ -4292,6 +6133,25 @@
               ],
               "description": "Opaque cursor from a previous page.",
               "title": "Cursor"
+            }
+          },
+          {
+            "description": "Only the events of this support grant.",
+            "in": "query",
+            "name": "support_grant_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the events of this support grant.",
+              "title": "Support Grant Id"
             }
           }
         ],
@@ -4458,158 +6318,6 @@
         "summary": "List Members",
         "tags": [
           "identity"
-        ]
-      }
-    },
-    "/api/v1/feedback": {
-      "get": {
-        "operationId": "list_feedback_api_v1_feedback_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "maximum": 200,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
-            "description": "Opaque cursor from a previous page.",
-            "in": "query",
-            "name": "cursor",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Opaque cursor from a previous page.",
-              "title": "Cursor"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Page_FeedbackView_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Feedback",
-        "tags": [
-          "feedback"
-        ]
-      },
-      "post": {
-        "operationId": "submit_feedback_api_v1_feedback_post",
-        "requestBody": {
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/Body_submit_feedback_api_v1_feedback_post"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Submit Feedback",
-        "tags": [
-          "feedback"
-        ]
-      }
-    },
-    "/api/v1/feedback/{feedback_id}/attachments/{attachment_id}": {
-      "get": {
-        "description": "The screenshot bytes, for the inbox. Same scope as the inbox itself.",
-        "operationId": "read_attachment_api_v1_feedback__feedback_id__attachments__attachment_id__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "feedback_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Feedback Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "attachment_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Attachment Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Read Attachment",
-        "tags": [
-          "feedback"
         ]
       }
     },
@@ -4858,24 +6566,64 @@
         ]
       }
     },
-    "/api/v1/me": {
+    "/api/v1/me/mail-signature": {
       "get": {
-        "operationId": "me_api_v1_me_get",
+        "description": "The caller's signature here, and what a mail's body is followed by.",
+        "operationId": "mail_signature_api_v1_me_mail_signature_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MeResponse"
+                  "$ref": "#/components/schemas/MailSignatureView"
                 }
               }
             },
             "description": "Successful Response"
           }
         },
-        "summary": "Me",
+        "summary": "Mail Signature",
         "tags": [
-          "identity"
+          "me"
+        ]
+      },
+      "put": {
+        "operationId": "set_mail_signature_api_v1_me_mail_signature_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailSignatureIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailSignatureView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Mail Signature",
+        "tags": [
+          "me"
         ]
       }
     },
@@ -4982,6 +6730,27 @@
         "summary": "List Items",
         "tags": [
           "memory"
+        ]
+      }
+    },
+    "/api/v1/my-work": {
+      "get": {
+        "operationId": "my_work_api_v1_my_work_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyWorkView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "My Work",
+        "tags": [
+          "my-work"
         ]
       }
     },
@@ -5151,6 +6920,102 @@
           }
         },
         "summary": "Remove Operator",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/api/v1/platform/plans": {
+      "get": {
+        "description": "The plans a company can be made with, and the limit each one enforces:\nread from the catalogue the runner itself asks.",
+        "operationId": "list_plans_api_v1_platform_plans_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PlanView"
+                  },
+                  "title": "Response List Plans Api V1 Platform Plans Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Plans",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/api/v1/platform/served-workspace": {
+      "get": {
+        "description": "Which company DW serves; null while none is bound.",
+        "operationId": "get_served_workspace_api_v1_platform_served_workspace_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ServedWorkspaceView"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Served Workspace Api V1 Platform Served Workspace Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Served Workspace",
+        "tags": [
+          "platform"
+        ]
+      },
+      "put": {
+        "description": "DW serves this company's main workspace from now on: the API and the\nworker restart on it within their watch interval.",
+        "operationId": "serve_tenant_api_v1_platform_served_workspace_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServeTenantRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServedWorkspaceView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Serve Tenant",
         "tags": [
           "platform"
         ]
@@ -5613,6 +7478,52 @@
       }
     },
     "/api/v1/platform/tenants/{tenant_id}/org-admins": {
+      "get": {
+        "description": "The company's org admins (`org_admin` in any of its workspaces), by name.",
+        "operationId": "list_org_admins_api_v1_platform_tenants__tenant_id__org_admins_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UserRefView"
+                  },
+                  "title": "Response List Org Admins Api V1 Platform Tenants  Tenant Id  Org Admins Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Org Admins",
+        "tags": [
+          "platform"
+        ]
+      },
       "post": {
         "operationId": "assign_org_admin_api_v1_platform_tenants__tenant_id__org_admins_post",
         "parameters": [
@@ -5660,6 +7571,100 @@
           }
         },
         "summary": "Assign Org Admin",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/api/v1/platform/tenants/{tenant_id}/org-admins/{user_id}": {
+      "delete": {
+        "description": "Take the company's org admin role away from one person: 404 for a\nperson who is not its org admin (another company's included), 409 for the\nlast org admin of an active company.",
+        "operationId": "remove_org_admin_api_v1_platform_tenants__tenant_id__org_admins__user_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Org Admin",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/api/v1/platform/tenants/{tenant_id}/support-access": {
+      "put": {
+        "description": "Whether the company may grant support access (ADR 0024). It opens\nnothing: each access is still granted by a person of the company.",
+        "operationId": "set_support_access_api_v1_platform_tenants__tenant_id__support_access_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupportAccessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Support Access",
         "tags": [
           "platform"
         ]
@@ -5724,6 +7729,210 @@
         "summary": "List Users",
         "tags": [
           "platform"
+        ]
+      }
+    },
+    "/api/v1/push/key": {
+      "get": {
+        "operationId": "push_key_api_v1_push_key_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushKeyView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Push Key",
+        "tags": [
+          "push"
+        ]
+      }
+    },
+    "/api/v1/push/preferences": {
+      "get": {
+        "description": "The kinds that reached the caller here and their choice for each, and\ntheir quiet hours.",
+        "operationId": "preferences_api_v1_push_preferences_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushPreferencesView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Preferences",
+        "tags": [
+          "push"
+        ]
+      }
+    },
+    "/api/v1/push/preferences/kinds/{kind}": {
+      "put": {
+        "operationId": "set_kind_api_v1_push_preferences_kinds__kind__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushChoiceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Kind",
+        "tags": [
+          "push"
+        ]
+      }
+    },
+    "/api/v1/push/quiet-hours": {
+      "delete": {
+        "operationId": "remove_quiet_hours_api_v1_push_quiet_hours_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Remove Quiet Hours",
+        "tags": [
+          "push"
+        ]
+      },
+      "put": {
+        "operationId": "set_quiet_hours_api_v1_push_quiet_hours_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuietHours"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Quiet Hours",
+        "tags": [
+          "push"
+        ]
+      }
+    },
+    "/api/v1/push/subscription": {
+      "put": {
+        "operationId": "subscribe_api_v1_push_subscription_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubscriptionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Subscribe",
+        "tags": [
+          "push"
+        ]
+      }
+    },
+    "/api/v1/push/subscription/delete": {
+      "post": {
+        "operationId": "unsubscribe_api_v1_push_subscription_delete_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndpointIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unsubscribe",
+        "tags": [
+          "push"
         ]
       }
     },
@@ -5879,6 +8088,97 @@
         "summary": "Get Timeline",
         "tags": [
           "runs"
+        ]
+      }
+    },
+    "/api/v1/setup/account": {
+      "post": {
+        "description": "Public: the first administrator's sign-in account, with the setup code.",
+        "operationId": "create_first_account_api_v1_setup_account_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FirstAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create First Account",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/setup/claim": {
+      "post": {
+        "operationId": "claim_setup_api_v1_setup_claim_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimSetupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Claim Setup",
+        "tags": [
+          "setup"
+        ]
+      }
+    },
+    "/api/v1/setup/status": {
+      "get": {
+        "description": "Public: whether this deployment waits for its first operator.",
+        "operationId": "setup_status_api_v1_setup_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupStatusView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Setup Status",
+        "tags": [
+          "setup"
         ]
       }
     },
@@ -6210,6 +8510,164 @@
         "summary": "My Grants",
         "tags": [
           "support"
+        ]
+      }
+    },
+    "/api/v1/test-mail": {
+      "get": {
+        "description": "Off (and no recipient) where no sandbox runs: the page stays hidden.",
+        "operationId": "sandbox_api_v1_test_mail_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Sandbox",
+        "tags": [
+          "test-mail"
+        ]
+      },
+      "post": {
+        "description": "One mail into the sandbox (module docstring). Sending the same form\ntwice sends two mails, as a mail client would: no idempotency key.",
+        "operationId": "send_api_v1_test_mail_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_send_api_v1_test_mail_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SentView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send",
+        "tags": [
+          "test-mail"
+        ]
+      }
+    },
+    "/api/v1/test-mail/eml": {
+      "post": {
+        "description": "A saved mail (``.eml``) into ``to``'s mailbox as it\nwas written, readdressed to ``to`` alone. One file per call, so the page\nsays which of several was refused and why. ``as_new`` (\"Gửi lại như thư\nmới\"): a new Message-ID, its thread headers kept. ``in_reply_to``: it\nanswers that mail.",
+        "operationId": "send_eml_api_v1_test_mail_eml_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_send_eml_api_v1_test_mail_eml_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SentView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Eml",
+        "tags": [
+          "test-mail"
+        ]
+      }
+    },
+    "/api/v1/test-mail/replies": {
+      "get": {
+        "description": "The mails a tester may answer, newest first: those the caller's own\nworkspace sent or received, to ``customer`` alone when named.",
+        "operationId": "replies_api_v1_test_mail_replies_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "customer",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Customer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SandboxMail"
+                  },
+                  "title": "Response Replies Api V1 Test Mail Replies Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replies",
+        "tags": [
+          "test-mail"
         ]
       }
     }

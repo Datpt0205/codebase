@@ -82,7 +82,7 @@ def test_the_api_and_the_worker_build_the_same_embedder_from_one_environment(
         # the model server's key never sent there.
         ("http://model:11434/v1", "http://model:11434/v1", "onprem"),
         # No server of its own: the chat server embeds, with its key.
-        ("", "http://dw-host:8080/v1", "strata-key"),
+        ("", "http://dw-host:8080/v1", "onprem-key"),
     ],
 )
 def test_the_onprem_embedder_goes_where_the_embedding_server_is(
@@ -103,7 +103,7 @@ def test_the_onprem_embedder_goes_where_the_embedding_server_is(
     monkeypatch.setenv("DW_API_MODEL_PROFILE", "onprem")
     monkeypatch.setenv("DW_WORKER_MODEL_PROFILE", "onprem")
     monkeypatch.setenv("DW_ONPREM_MODEL_BASE_URL", "http://dw-host:8080/v1")
-    monkeypatch.setenv("DW_ONPREM_MODEL_API_KEY", "strata-key")
+    monkeypatch.setenv("DW_ONPREM_MODEL_API_KEY", "onprem-key")
     monkeypatch.setenv("DW_ONPREM_EMBEDDING_BASE_URL", embedding_url)
     profiles = ModelProfileRegistry()
     profiles.load_directory(Path(__file__).resolve().parents[4] / "configs" / "models")

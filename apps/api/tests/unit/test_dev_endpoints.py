@@ -80,7 +80,7 @@ async def test_session_issues_verifiable_token_with_context() -> None:
     assert response.status_code == 200
     session = response.json()
     assert session["display_name"] == "Nguyễn Văn An"
-    assert session["tenant_name"] == "FDX"
+    assert session["tenant_name"] == "Công ty Alpha"
     claims = await DevTokenVerifier(DEV_SECRET).verify(session["token"])
     assert claims.subject == "dev|an.nguyen"
 
@@ -200,7 +200,7 @@ def test_production_refuses_to_start_with_swagger_on() -> None:
         ).validate_for_profile()
 
 
-def test_the_plant_compose_pins_swagger_off() -> None:
+def test_the_production_compose_pins_swagger_off() -> None:
     from pathlib import Path
 
     import yaml

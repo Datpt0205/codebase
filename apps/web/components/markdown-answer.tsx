@@ -248,7 +248,7 @@ function renderInline(text: string, keyPrefix = ""): ReactNode[] {
       out.push(
         <code
           key={id}
-          className="rounded bg-muted px-1 py-0.5 font-mono text-[0.92em] text-foreground"
+          className="rounded bg-muted px-1 py-0.5 font-mono text-[12px] text-foreground"
         >
           {token.slice(1, -1)}
         </code>,
@@ -358,7 +358,7 @@ function renderBlock(block: Block, key: number): ReactNode {
       return (
         <pre
           key={key}
-          className="overflow-x-auto rounded-md bg-muted px-2.5 py-2 font-mono text-[11.5px] leading-relaxed text-foreground"
+          className="overflow-x-auto rounded-md bg-muted px-2.5 py-2 font-mono text-xs leading-relaxed text-foreground"
         >
           {block.text}
         </pre>

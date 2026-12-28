@@ -7,8 +7,10 @@ import type { AdminRole } from "@dw/contracts";
 import { PageHeader, RegionState } from "@dw/ui";
 import { LoadError } from "../../components/load-error";
 import { MembersManager } from "../../components/admin/members-manager";
+import { TemporaryGrants } from "../../components/admin/temporary-grants";
 import { useAuth } from "../../lib/auth/auth-context";
-import { roleLabel } from "../../lib/nav/roles";
+import { distinctRoleLabels, roleLabel } from "../../lib/nav/roles";
+import { scopeLabel } from "../../lib/nav/scopes";
 import { apiClient } from "../../lib/session";
 
 /**
@@ -26,10 +28,11 @@ export default function AdminPage() {
       <PageHeader
         icon={<SafetyOutlined />}
         title="Vai trò và quyền"
-        subtitle="Quyền trong workspace được cấp theo vai của từng thành viên."
+        subtitle="Quyền trong không gian làm việc được cấp theo vai của từng thành viên."
       />
       <Flex vertical gap="middle">
         {canManageMembers && <MembersManager />}
+        {canManageMembers && <TemporaryGrants />}
 
         <Card
           title="Quyền của bạn"
@@ -44,7 +47,9 @@ export default function AdminPage() {
             <Flex wrap gap={6} align="center">
               <Typography.Text type="secondary">Vai:</Typography.Text>
               {roles.length > 0
-                ? roles.map((r) => <Tag key={r}>{roleLabel(r)}</Tag>)
+                ? distinctRoleLabels(roles).map((label) => (
+                    <Tag key={label}>{label}</Tag>
+                  ))
                 : "—"}
             </Flex>
             <Flex wrap gap={6} align="center">
@@ -53,8 +58,8 @@ export default function AdminPage() {
               </Typography.Text>
               {scopes.length > 0
                 ? scopes.map((s) => (
-                    <Tag key={s} className="font-mono">
-                      {s}
+                    <Tag key={s} title={s}>
+                      {scopeLabel(s)}
                     </Tag>
                   ))
                 : "—"}
@@ -96,8 +101,8 @@ function RoleCatalog({ mine }: { mine: string[] }) {
         >
           <Flex wrap gap={4}>
             {role.scopes.map((s) => (
-              <Tag key={s} className="font-mono">
-                {s}
+              <Tag key={s} title={s}>
+                {scopeLabel(s)}
               </Tag>
             ))}
           </Flex>

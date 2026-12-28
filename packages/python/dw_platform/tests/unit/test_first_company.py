@@ -108,7 +108,7 @@ async def test_the_first_company_is_made_and_its_claimer_is_its_org_admin() -> N
 
 
 async def test_where_a_company_exists_nothing_is_made_or_granted() -> None:
-    existing = TenantSummary(uuid.uuid4(), "fdx", "FDX", "locked", "professional", 1, 3, NOW)
+    existing = TenantSummary(uuid.uuid4(), "fdx", "Alpha", "locked", "professional", 1, 3, NOW)
     repo = Repo(existing)
 
     made = await _service(repo).create_first_company(ProvisioningContext(CLAIMER), name="Minh Long")

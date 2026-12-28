@@ -22,7 +22,7 @@ from typing import Final, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # One page rendered for reading: a few hundred kilobytes as PNG at the
-# resolution a reader renders (`dw_sales.adapters.readers.page_images`). The
+# resolution a reader renders. The
 # bound is what one call may carry, not what a page should weigh.
 MAX_IMAGE_BYTES: Final = 8 * 1024 * 1024
 _MAX_B64: Final = (MAX_IMAGE_BYTES + 2) // 3 * 4

@@ -22,7 +22,7 @@ const ROLE_LABELS: Record<string, string> = {
   manager: "Quản lý",
   director: "Giám đốc",
   executive: "Ban điều hành",
-  // Naming (2026-09-10): org_admin manages users, roles and settings;
+  // Naming: org_admin manages users, roles and settings;
   // platform_admin is the in-tenant role that passes every scope. Neither is
   // the cross-tenant operator who creates tenants (OPERATOR_LABEL).
   org_admin: "Quản trị hệ thống",
@@ -44,9 +44,14 @@ export function roleLabel(key: string, catalogName?: string): string {
   return ROLE_LABELS[key] ?? catalogName ?? UNNAMED_ROLE;
 }
 
+/** A person's role keys as labels, each label once (two keys may read the same). */
+export function distinctRoleLabels(keys: readonly string[]): string[] {
+  return [...new Set(keys.map((key) => roleLabel(key)))];
+}
+
 /** Deduplicated, comma-joined labels for a member's role keys. */
 export function roleLabels(keys: readonly string[]): string {
-  return [...new Set(keys.map((key) => roleLabel(key)))].join(", ");
+  return distinctRoleLabels(keys).join(", ");
 }
 
 /** True when the user holds at least one of the roles an item asks for. */
@@ -56,4 +61,40 @@ export function hasAnyRole(
 ): boolean {
   const held = new Set(userRoles);
   return required.some((role) => held.has(role));
+}
+
+// Seniority low → high among the platform's roles. A role a bounded context
+// adds is unranked.
+const ROLE_RANK = ["member", "approver", "org_admin", "platform_admin"];
+
+/**
+ * What the account menu calls the person. In a bounded context's bar, the
+ * roles that context gave them (`roleKeyPrefix`); elsewhere, the most senior
+ * platform role, a Platform Operator first. Every name comes from
+ * `roleLabel`: this table, then the role catalogue's name
+ * (`/auth/bootstrap` `role_names`) for a key the table does not hold, never
+ * the key.
+ */
+export function displayRole({
+  roles,
+  roleNames,
+  contextPrefix,
+  isPlatformOperator,
+}: {
+  roles: readonly string[];
+  roleNames: Readonly<Record<string, string>>;
+  contextPrefix: string | null;
+  isPlatformOperator: boolean;
+}): string | null {
+  const named = (key: string) => roleLabel(key, roleNames[key]);
+  if (contextPrefix) {
+    const own = roles.filter((key) => key.startsWith(contextPrefix));
+    if (own.length) return [...new Set(own.map(named))].join(", ");
+  }
+  if (isPlatformOperator) return OPERATOR_LABEL;
+  const top = [...roles].sort(
+    (a, b) => ROLE_RANK.indexOf(b) - ROLE_RANK.indexOf(a),
+  )[0];
+  if (!top) return null;
+  return named(top);
 }

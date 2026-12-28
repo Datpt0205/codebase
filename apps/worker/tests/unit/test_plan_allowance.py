@@ -64,7 +64,7 @@ def _context(plan_id: str) -> RunContext:
         tenant_id=uuid.uuid4(),
         workspace_id=uuid.uuid4(),
         actor_id=uuid.uuid4(),
-        worker_id="sales.dw1",
+        worker_id="sales.dwa",
         worker_version="1.0.0",
         channel="web",
         plan_id=plan_id,

@@ -6,6 +6,7 @@ import { BulbOutlined } from "@ant-design/icons";
 import { PageHeader, RegionState } from "@dw/ui";
 import { LoadError } from "../../components/load-error";
 import { LoadMore } from "../../components/load-more";
+import { formatDate } from "../../lib/dates";
 import { apiClient } from "../../lib/session";
 import { useCachedPages } from "../../lib/use-cached-pages";
 
@@ -48,7 +49,14 @@ export default function MemoryPage() {
           <Card key={item.memory_id} size="small">
             <Flex vertical gap={6}>
               <Flex wrap justify="space-between" align="center" gap="small">
-                <Tag>{TYPE_LABELS[item.memory_type] ?? "Khác"}</Tag>
+                <Flex wrap gap="small">
+                  <Tag>{TYPE_LABELS[item.memory_type] ?? "Khác"}</Tag>
+                  {item.valid_until != null && (
+                    <Tag color="warning">
+                      Đã bị thay ngày {formatDate(item.valid_until)}
+                    </Tag>
+                  )}
+                </Flex>
                 <Typography.Text type="secondary" className="text-xs">
                   độ tin cậy {(item.confidence * 100).toFixed(0)}% ·{" "}
                   {item.provenance_count} nguồn

@@ -39,6 +39,11 @@ export function useCachedPages<Item>(
   hasMore: boolean;
   loadMore: () => void;
   reload: () => void;
+  /**
+   * Fetches the first page again with the rows kept on screen, for a poll. Does
+   * nothing once later pages are shown: it would drop them under the reader.
+   */
+  refresh: () => void;
 } {
   const first = useCachedResource<Page<Item>>(
     key,
@@ -79,6 +84,12 @@ export function useCachedPages<Item>(
       .finally(() => setLoadingMore(false));
   }, [nextCursor, loadingMore, loadPage, message]);
 
+  const firstOnly = extra.length === 0;
+  const refreshFirst = first.refresh;
+  const refresh = useCallback(() => {
+    if (firstOnly) refreshFirst();
+  }, [firstOnly, refreshFirst]);
+
   const items = [
     ...(first.data?.items ?? []),
     ...extra.flatMap((p) => p.items),
@@ -92,5 +103,6 @@ export function useCachedPages<Item>(
     hasMore: nextCursor !== null,
     loadMore,
     reload: first.reload,
+    refresh,
   };
 }

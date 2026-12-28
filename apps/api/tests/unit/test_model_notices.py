@@ -27,21 +27,21 @@ def _app() -> FastAPI:
 
     @app.get("/fell-back")
     async def fell_back() -> dict[str, str]:
-        record("fsodw2nvl_request_reading", "InfrastructureError")
-        record("fsodw2nvl_request_reading", "InfrastructureError")
-        record("fsodw2nvl_draft_revision", "CircuitOpenError")
+        record("buying2_request_reading", "InfrastructureError")
+        record("buying2_request_reading", "InfrastructureError")
+        record("buying2_draft_revision", "CircuitOpenError")
         return {}
 
     @app.get("/fell-back-sync")
     def fell_back_sync() -> dict[str, str]:
         # A sync route runs in a worker thread: the context still reaches it.
-        record("fsodw2nvl_quote_reading", "BudgetExceededError")
+        record("buying2_quote_reading", "BudgetExceededError")
         return {}
 
     @app.get("/answered")
     async def answered() -> dict[str, str]:
-        record("fsodw2nvl_quote_reading", OK)
-        record("fsodw2nvl_draft_revision", "InfrastructureError")
+        record("buying2_quote_reading", OK)
+        record("buying2_draft_revision", "InfrastructureError")
         return {}
 
     @app.get("/ran")
@@ -65,19 +65,19 @@ async def _get(app: FastAPI, path: str) -> httpx.Response:
 async def test_a_fallback_is_named_once_per_step_and_reason() -> None:
     response = await _get(_app(), "/fell-back")
     assert response.headers[MODEL_NOTICE_HEADER] == (
-        "fsodw2nvl_request_reading=InfrastructureError, fsodw2nvl_draft_revision=CircuitOpenError"
+        "buying2_request_reading=InfrastructureError, buying2_draft_revision=CircuitOpenError"
     )
 
 
 async def test_a_sync_route_is_collected_too() -> None:
     response = await _get(_app(), "/fell-back-sync")
-    assert response.headers[MODEL_NOTICE_HEADER] == "fsodw2nvl_quote_reading=BudgetExceededError"
+    assert response.headers[MODEL_NOTICE_HEADER] == "buying2_quote_reading=BudgetExceededError"
 
 
 async def test_an_answer_is_named_beside_a_fallback() -> None:
     response = await _get(_app(), "/answered")
     assert response.headers[MODEL_NOTICE_HEADER] == (
-        "fsodw2nvl_quote_reading=ok, fsodw2nvl_draft_revision=InfrastructureError"
+        "buying2_quote_reading=ok, buying2_draft_revision=InfrastructureError"
     )
 
 
@@ -90,7 +90,7 @@ async def test_a_value_a_header_cannot_carry_is_left_out() -> None:
 
 
 def test_recording_outside_a_request_is_nothing() -> None:
-    record("fsodw2nvl_request_reading", "InfrastructureError")  # no collection open: no error
+    record("buying2_request_reading", "InfrastructureError")  # no collection open: no error
 
 
 async def test_the_browser_may_read_the_header() -> None:

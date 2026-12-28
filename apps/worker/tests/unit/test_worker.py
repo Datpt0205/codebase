@@ -160,7 +160,7 @@ def bare_settings(**overrides: object) -> WorkerSettings:
         "sales_inbox_lane": True,
         "mail_drop_dir": None,
         "sales_outbox_dir": None,
-        "fsodw2ccdc_mail_drop_dir": None,
+        "tools2_mail_drop_dir": None,
         "purchasing_dir": None,
     }
     absent.update(overrides)

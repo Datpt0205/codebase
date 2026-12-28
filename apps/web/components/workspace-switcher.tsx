@@ -1,71 +1,80 @@
 "use client";
 
-import { Button, Dropdown, Flex, Typography, type MenuProps } from "antd";
-import { ApartmentOutlined, SwapOutlined } from "@ant-design/icons";
+import { CheckOutlined, DownOutlined } from "@ant-design/icons";
+import { Button, Dropdown, theme, Typography } from "antd";
 import { useAuth } from "../lib/auth/auth-context";
 
-function Label({ tenant, workspace }: { tenant: string; workspace: string }) {
-  return (
-    <Flex vertical className="min-w-0 text-left leading-tight">
-      <Typography.Text strong ellipsis className="text-xs">
-        {tenant}
-      </Typography.Text>
-      <Typography.Text type="secondary" ellipsis className="text-[11px]">
-        {workspace}
-      </Typography.Text>
-    </Flex>
-  );
-}
-
 /**
- * The active company + workspace, in the top navbar. When the signed-in user
- * belongs to more than one workspace it becomes a picker to switch between them
- * (auth context re-activates the chosen membership). A single membership just
- * shows, no dropdown. Nothing renders for an operator with no workspace.
+ * The active workspace and its company, beside the brand (the prototype's
+ * workspace block: a small "Workspace" line, the workspace, the company).
+ * With more than one membership it opens a menu to switch (the auth context
+ * re-activates the chosen membership). With one, or none, nothing renders.
  */
 export function WorkspaceSwitcher() {
   const { active, memberships, selectWorkspace } = useAuth();
+  const { token } = theme.useToken();
   if (!active) return null;
+  const multiple = memberships.length > 1;
 
-  const current = (
-    <Flex align="center" gap={8} className="min-w-0">
-      <ApartmentOutlined aria-hidden />
-      <Label tenant={active.tenantName} workspace={active.workspaceName} />
-    </Flex>
+  const block = (
+    <span className="flex min-w-0 flex-col items-start leading-tight">
+      <Typography.Text
+        type="secondary"
+        className="leading-tight"
+        style={{ fontSize: token.fontSizeSM }}
+      >
+        {/* The case screens' word for it; uppercase diacritics at this
+            size were hard to read. */}
+        Không gian làm việc
+      </Typography.Text>
+      <Typography.Text
+        strong
+        ellipsis
+        className="max-w-48 leading-tight"
+        style={{ fontSize: token.fontSizeSM + 1 }}
+      >
+        {active.workspaceName}
+      </Typography.Text>
+      <Typography.Text
+        type="secondary"
+        ellipsis
+        className="max-w-48 leading-tight"
+        style={{ fontSize: token.fontSizeSM }}
+      >
+        {active.tenantName}
+      </Typography.Text>
+    </span>
   );
 
-  if (memberships.length <= 1) {
-    return (
-      <div
-        className="min-w-0 max-w-[15rem]"
-        title={`${active.tenantName} · ${active.workspaceName}`}
-      >
-        {current}
-      </div>
-    );
-  }
-
-  const items: MenuProps["items"] = memberships.map((m) => ({
-    key: m.workspaceId,
-    label: <Label tenant={m.tenantName} workspace={m.workspaceName} />,
-  }));
+  // One workspace is no choice to show ("khả năng cao sẽ không
+  // có workspace"): the bar keeps the room for the product.
+  if (!multiple) return null;
 
   return (
     <Dropdown
       trigger={["click"]}
       menu={{
-        items,
-        selectable: true,
         selectedKeys: [active.workspaceId],
+        items: memberships.map((m) => ({
+          key: m.workspaceId,
+          label: `${m.workspaceName} · ${m.tenantName}`,
+          extra:
+            m.workspaceId === active.workspaceId ? (
+              <CheckOutlined aria-hidden />
+            ) : null,
+        })),
         onClick: ({ key }) => selectWorkspace(key),
       }}
     >
       <Button
-        className="h-auto min-w-0 max-w-[15rem] py-1"
-        aria-label={`Workspace: ${active.tenantName} · ${active.workspaceName}. Đổi workspace`}
+        type="text"
+        className="h-auto py-1"
+        aria-label={`Không gian làm việc: ${active.workspaceName}, ${active.tenantName}. Chọn không gian làm việc khác`}
       >
-        {current}
-        <SwapOutlined aria-hidden className="text-xs" />
+        <span className="flex items-center gap-2">
+          {block}
+          <DownOutlined aria-hidden />
+        </span>
       </Button>
     </Dropdown>
   );

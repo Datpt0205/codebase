@@ -371,7 +371,7 @@ async def test_a_turn_inside_a_graph_node_writes_nothing_into_the_host_runs_chec
 
 
 async def test_a_turn_that_reasons_runs_on_its_profiles_thinking_profile() -> None:
-    """dw_sales ticket 40: thinking on for one step alone. The turn asks for
+    """Thinking on for one step alone. The turn asks for
     it; the profile names where it runs (`thinking_profile`), and the turn
     says which profile it ran on, so the reading stamps the true one."""
     model = _model(AIMessage(content='{"kind": "x"}'))

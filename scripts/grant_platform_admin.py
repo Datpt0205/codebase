@@ -97,7 +97,7 @@ async def _run(database_url: str, email: str, tenant_slug: str) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--email", default="datpt142@fpt.com", help="the user's email")
-    parser.add_argument("--tenant-slug", default="tenant-alpha", help="tenant to admin (FDX)")
+    parser.add_argument("--tenant-slug", default="tenant-alpha", help="tenant to admin (Alpha)")
     args = parser.parse_args()
 
     database_url = os.environ.get("DW_DATABASE_URL")

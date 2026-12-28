@@ -169,7 +169,7 @@ class MailAuthentication(BaseModel):
     # Exchange stamped the mail as sent from inside its own organisation, on
     # the receiving mailbox's own domain, in a deployment whose mail files are
     # Exchange's own copies. Decided by the lane that stores the mail
-    # (`dw_sales.application.mail_drop`), never by the reader of the file.
+    # (a context's own mail lane), never by the reader of the file.
     exchange_internal: bool = False
 
     @property

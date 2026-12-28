@@ -1,8 +1,7 @@
 """A tenant's working hours: a zone, the days and the hours of each.
 
-Lifted from `dw_sales.domain.followups`, where the worker's
-reminders wait for them, when the platform's mail-folder watch came to
-count working time too: one model, one set of checks, every reader. Each
+Shared by every context's reminders and by the platform's mail-folder watch,
+which counts working time too: one model, one set of checks, every reader. Each
 policy that holds working hours holds its own value of them (a reminder may
 go out at any hour while a quiet mailbox counts only the office's), so the
 document is per policy and the rules of reading it are here.

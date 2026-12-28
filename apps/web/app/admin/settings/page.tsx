@@ -56,13 +56,16 @@ const AUTONOMY_OPTIONS: ReadonlyArray<{ level: AutonomyLevel; label: string }> =
     },
     {
       level: "A4",
-      label: "A4 — Không giới hạn theo công ty: worker chạy ở mức nó được dựng",
+      label: "A4 — Không giới hạn theo công ty: DW chạy ở mức nó được dựng",
     },
   ];
 
 function TenantSettingsForm() {
   const [tenant, setTenant] = useState<AdminTenant | null>(null);
   const [name, setName] = useState("");
+  // Sent back as stored: nothing reads either, and every time on
+  // the portal is shown in giờ Việt Nam (lib/dates.ts), so the page offers no
+  // field that would change nothing.
   const [timezone, setTimezone] = useState("");
   const [locale, setLocale] = useState("");
   const [recordVisibility, setRecordVisibility] =
@@ -116,7 +119,7 @@ function TenantSettingsForm() {
       <PageHeader
         icon={<SettingOutlined />}
         title="Thiết lập công ty"
-        subtitle="Tên công ty, múi giờ, ngôn ngữ và giới hạn tự chủ của worker."
+        subtitle="Tên công ty và giới hạn tự chủ của DW."
       />
       <Flex vertical gap="middle">
         {error && <Alert type="error" showIcon title={error} />}
@@ -135,8 +138,8 @@ function TenantSettingsForm() {
           >
             <Flex vertical gap="middle">
               <Typography.Text type="secondary">
-                Mã và trạng thái cố định; chỉ đổi được tên, múi giờ, ngôn ngữ và
-                các giới hạn dưới đây.
+                Mã và trạng thái cố định; chỉ đổi được tên và các giới hạn dưới
+                đây.
               </Typography.Text>
               <Field id="tenant-name" label="Tên">
                 <Input
@@ -146,20 +149,13 @@ function TenantSettingsForm() {
                 />
               </Field>
               <Field id="tenant-timezone" label="Múi giờ">
-                <Input
-                  id="tenant-timezone"
-                  value={timezone}
-                  onChange={(e) => setTimezone(e.target.value)}
-                  placeholder="Asia/Ho_Chi_Minh"
-                />
+                <Typography.Text id="tenant-timezone">
+                  Giờ Việt Nam (UTC+7): mọi giờ trên cổng hiển thị theo giờ Việt
+                  Nam.
+                </Typography.Text>
               </Field>
               <Field id="tenant-locale" label="Ngôn ngữ">
-                <Input
-                  id="tenant-locale"
-                  value={locale}
-                  onChange={(e) => setLocale(e.target.value)}
-                  placeholder="vi-VN"
-                />
+                <Typography.Text id="tenant-locale">Tiếng Việt</Typography.Text>
               </Field>
               <Field
                 id="tenant-visibility"
@@ -167,7 +163,7 @@ function TenantSettingsForm() {
                 help={
                   recordVisibility === "restricted"
                     ? "Bảng số liệu theo tuyến báo cáo: mỗi quản lý chỉ thấy số của mình và người báo cáo cho mình (lãnh đạo vẫn thấy hết)."
-                    : "Mọi thành viên của workspace thấy hết dữ liệu, không giới hạn theo tuyến báo cáo."
+                    : "Mọi thành viên của không gian làm việc thấy hết dữ liệu, không giới hạn theo tuyến báo cáo."
                 }
               >
                 <Select
@@ -177,7 +173,7 @@ function TenantSettingsForm() {
                   options={[
                     {
                       value: "open",
-                      label: "Mở — ai trong workspace cũng thấy hết",
+                      label: "Mở — ai trong không gian làm việc cũng thấy hết",
                     },
                     {
                       value: "restricted",
@@ -188,8 +184,8 @@ function TenantSettingsForm() {
               </Field>
               <Field
                 id="tenant-autonomy"
-                label="Giới hạn tự chủ của worker"
-                help="Mức cao nhất mà worker của công ty được làm mà không hỏi. Nó chỉ giữ worker dưới mức được dựng, không bao giờ nâng lên. Thao tác nghiêm trọng luôn chờ người quyết."
+                label="Giới hạn tự chủ của DW"
+                help="Mức cao nhất mà DW của công ty được làm mà không hỏi. Nó chỉ giữ DW dưới mức được dựng, không bao giờ nâng lên. Thao tác nghiêm trọng luôn chờ người quyết."
               >
                 <Select
                   id="tenant-autonomy"

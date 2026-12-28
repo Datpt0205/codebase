@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { App } from "antd";
 import { useAuth } from "./auth/auth-context";
-import { errorMessage } from "./error-message";
+import { stateForError } from "@dw/ui";
+import { errorMessage, toRegionError } from "./error-message";
 
 /**
  * A tiny in-memory cache for a page's data, shared across the app.
@@ -25,7 +26,13 @@ const resourceCache = new Map<string, unknown>();
 export function useCachedResource<T>(
   rawKey: string,
   load: () => Promise<T>,
-): { data: T | null; loading: boolean; error: unknown; reload: () => void } {
+): {
+  data: T | null;
+  loading: boolean;
+  error: unknown;
+  reload: () => void;
+  refresh: () => void;
+} {
   // Fold the active workspace into every key. Without it, switching workspace
   // left the key unchanged, so the effect never refetched and one workspace's
   // list was served under the other's context (P1 2026-09-15). The prefix both
@@ -62,8 +69,12 @@ export function useCachedResource<T>(
       })
       .catch((failure: unknown) => {
         if (!cancelled) setError(failure);
-        // The server's sentence, never "permission_denied: …".
-        if (!cancelled) message.error(errorMessage(failure));
+        // The server's sentence, never "permission_denied: …". A refusal or
+        // a missing record is drawn by the region itself (`LoadError`); a
+        // toast of the same sentence beside it only says it twice.
+        const kind = stateForError(toRegionError(failure)).kind;
+        if (!cancelled && kind !== "forbidden" && kind !== "notfound")
+          message.error(errorMessage(failure));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -82,5 +93,10 @@ export function useCachedResource<T>(
     setTick((value) => value + 1);
   }, []);
 
-  return { data, loading, error, reload };
+  // refresh() fetches again and keeps what is on screen until the answer
+  // arrives: for a poll. reload() empties the region first, so a poll built on
+  // it draws the skeleton every few seconds and the region looks reloaded.
+  const refresh = useCallback(() => setTick((value) => value + 1), []);
+
+  return { data, loading, error, reload, refresh };
 }

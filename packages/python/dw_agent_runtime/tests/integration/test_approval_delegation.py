@@ -78,7 +78,7 @@ class World:
         self.board_set = f"test_board_{sfx}"
         self.writer_set = f"test_writer_{sfx}"
         self.board = f"test.{sfx}.board"
-        self.bravo = f"test.{sfx}.bravo"
+        self.erp = f"test.{sfx}.erp"
         self.tenant_id = uuid.uuid4()
         self.workspace_id = uuid.uuid4()
 
@@ -95,7 +95,7 @@ class World:
                     {
                         "key": self.writer_role,
                         "name": "writer",
-                        "scopes": ["approvals.read", "approvals.decide", self.bravo],
+                        "scopes": ["approvals.read", "approvals.decide", self.erp],
                     },
                 ],
             )
@@ -103,7 +103,7 @@ class World:
                 sa.insert(tables.permission_sets),
                 [
                     {"key": self.board_set, "name": "board", "scopes": [self.board]},
-                    {"key": self.writer_set, "name": "bravo", "scopes": [self.bravo]},
+                    {"key": self.writer_set, "name": "erp", "scopes": [self.erp]},
                 ],
             )
             await conn.execute(
@@ -258,22 +258,22 @@ async def test_a_grant_meets_the_stamp_inside_its_dates_only(world: World) -> No
     assert await world.state(inside) == ("approved", 1)
 
 
-async def test_a_bravo_write_is_never_decided_on_a_lent_scope(world: World) -> None:
+async def test_an_erp_write_is_never_decided_on_a_lent_scope(world: World) -> None:
     delegate = await world.person(world.decider_role)
     writer = await world.person(world.writer_role)
     start = _now()
     await world.grant(delegate, world.writer_set, start, start + timedelta(days=1))
     at = start + timedelta(hours=1)
     lent = await world.access(delegate, at)
-    assert world.bravo in lent.scopes  # the grant is in force...
+    assert world.erp in lent.scopes  # the grant is in force...
 
-    write = await world.approval(ERP_WRITE, world.bravo)
+    write = await world.approval(ERP_WRITE, world.erp)
     with pytest.raises(PermissionDeniedError):
         await world.decide(write, lent)  # ...and still does not decide an ERP write
     assert await world.state(write) == ("pending", 0)
 
     # The same lent scope decides any other type stamped with it.
-    other = await world.approval(LOOSE, world.bravo)
+    other = await world.approval(LOOSE, world.erp)
     await world.decide(other, lent)
     assert await world.state(other) == ("approved", 1)
 
