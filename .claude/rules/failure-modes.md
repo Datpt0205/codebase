@@ -16,7 +16,7 @@ checklist as sufficient would miss exactly the dangerous half.
 
 ---
 
-## 0. A check that cannot see the thing it checks (found 5×)
+## 0. A check that cannot see the thing it checks (found 6×)
 
 Numbered zero because it comes before the rest: a check you trust that is blind
 to part of what it covers makes every finding below it unreliable.
@@ -58,12 +58,18 @@ CHECK's values with `'([a-z_]+)'::text`, could not see `remind_2` once the
 migration put it there, and stayed red as if it had not. A pattern that reads
 values is a list of what it can see (`[a-z_0-9]` now).
 
+The sixth was a store. Six fields of an order were set by the code, asserted by
+unit tests on the in-memory store, and written by no column: the store kept the
+object itself, so a field the SQL adapter never mapped came back whole in every
+test and empty on every server. A field added to an entity needs a test that
+saves it and reads it back through PostgreSQL.
+
 **Ask:** what can this check NOT see? When reading an integration, list
 everything that can fire: jobs, triggers and the procedures both call. A check over source text cannot see what the
 database creates on its own. Where the truth lives in a running system, ask the
 running system — `test_rls_coverage.py` walks `pg_class`, partitions included.
 
-## 1. Declared, and nobody reads it (found 10×)
+## 1. Declared, and nobody reads it (found 11×)
 
 `autonomy_level` was declared, validated and read by **nothing** — a worker at A4
 paused exactly as often as one at A0. `approval_policy: conditional` was accepted
@@ -86,6 +92,12 @@ step failed as a corrupt archive while scanning nothing. It had been reported as
 "trivy is wired into CI" on the strength of reading the workflow file. The same
 question applies to a pipeline step as to a field — who runs this, and did you
 watch it run?
+
+The eleventh was a default. New kinds of write shipped switched on in `configs/`,
+and the tenants who kept their own version of that setting never received them:
+a kind their version does not name is off, which is the safe side, and for up to
+nine days the work was reported as live. **Ask** also: what is in force for THIS
+tenant, read from the running system?
 
 ## 2. One fact, two copies, and they drift (found 4×)
 

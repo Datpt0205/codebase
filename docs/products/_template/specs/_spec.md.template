@@ -1,0 +1,53 @@
+---
+id: XX-01
+title: Tên người dùng thấy trên màn hình
+status: draft
+updated: 2026-01-01
+approved_by:
+approved_on:
+screens: []
+code: []
+adr: []
+related: []
+---
+
+# XX-01 Tên người dùng thấy trên màn hình
+
+## Mục đích
+
+## Phạm vi
+
+**Thuộc spec này**
+
+- …
+
+**Ở spec khác**
+
+- …
+
+## Luồng
+
+1. **Digital Worker** …
+2. **Người phụ trách** …
+
+## Yêu cầu
+
+<!-- Khi: điều kiện kiểm tra được. Thì: một kết quả quan sát được. Nguồn: BR-, QD-, NFR- hoặc ADR. -->
+
+| Mã       | Khi | Thì | Nguồn |
+| -------- | --- | --- | ----- |
+| XX-01.01 | …   | …   | BR-01 |
+
+## Khi thiếu hoặc lỗi
+
+| Tình huống | Hệ thống làm gì | Người dùng thấy câu nào |
+| ---------- | --------------- | ----------------------- |
+
+## Quyền
+
+| Việc | Ai được làm | Ai bị từ chối |
+| ---- | ----------- | ------------- |
+
+## Cần hỏi
+
+Không có.

@@ -115,7 +115,7 @@ def _read(path: Path) -> str:
 
 def _write(path: Path, body: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(body, encoding="utf-8")
+    path.write_text(body, encoding="utf-8", newline="\n")
 
 
 def _insert_after(text: str, anchor: str, addition: str, *, what: str) -> str:
@@ -240,7 +240,10 @@ class Handle{cls}:
 '''
         ),
         f"src/{p}/workflows/__init__.py": "",
-        f"src/{p}/workflows/graph.py": f'''"""The versioned graph, registered on the runtime seam.
+        f"src/{p}/workflows/graph.py": f'''"""The versioned graph.
+
+Nothing runs it yet: register it on `container.runtime` at the composition root
+when a handler starts a run.
 
 Typed state and a version in the registry key, because a run records the graph
 version it started on and a resume replays that exact one.
@@ -300,17 +303,24 @@ class InMemory{cls}Sink:
         ),
         f"src/{p}/presentation/__init__.py": "",
         f"src/{p}/presentation/routes.py": (
-            f'''"""HTTP surface. Authorization belongs where the mutation is."""
+            f'''"""HTTP surface. Authorization belongs where the mutation is.
 
-from __future__ import annotations
+No `from __future__ import annotations` here: the caller's identity is a
+parameter of `build_router`, and FastAPI cannot resolve a postponed annotation
+that names a local.
+"""
 
 import uuid
+from collections.abc import Callable
+from typing import Annotated, Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field
 
 from {p}.application.handlers import Handle{cls}
 from {p}.domain.entities import {cls}Request
+from dw_platform.application.access_context import AccessContext
+
 
 class _Body(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -318,8 +328,14 @@ class _Body(BaseModel):
     subject: str = Field(min_length=1, max_length=200)
 
 
-def build_router(handler: Handle{cls}) -> APIRouter:
+def build_router(
+    handler: Handle{cls}, *, access_context: Callable[..., Any]
+) -> APIRouter:
     """Injected, never resolved from a global: the app owns the wiring.
+
+    `access_context` is the platform's dependency: it verifies the token and
+    the membership, and refuses the request before this code runs. Every route
+    takes it; a route that changes something also checks a scope of its own.
 
     The router is built here, per call. A module-level one would collect a
     route on every call, and a second app would be served by the first app's
@@ -328,12 +344,12 @@ def build_router(handler: Handle{cls}) -> APIRouter:
     router = APIRouter(prefix="/api/v1/{ctx.name.replace("_", "-")}", tags=["{ctx.name}"])
 
     @router.post("/requests")
-    async def create(body: _Body) -> dict[str, str]:
-        # Tenancy comes from the verified access context in a real context, never
-        # from the body. Fixed here so the generated slice cannot look like a
-        # place where a client supplies its own tenant.
+    async def create(
+        body: _Body, context: Annotated[AccessContext, Depends(access_context)]
+    ) -> dict[str, str]:
+        # The tenant is the verified caller's, never a field of the body.
         request = {cls}Request(
-            request_id=uuid.uuid4(), tenant_id=uuid.UUID(int=0), subject=body.subject
+            request_id=uuid.uuid4(), tenant_id=context.tenant_id, subject=body.subject
         )
         return {{"summary": await handler(request)}}
 
@@ -360,8 +376,16 @@ import pytest
 from {p}.adapters.sink import InMemory{cls}Sink
 from {p}.application.handlers import Handle{cls}
 from {p}.domain.entities import {cls}Request
+from dw_platform.application.access_context import AccessContext
 
 pytestmark = pytest.mark.unit
+
+
+def _caller() -> AccessContext:
+    an_id = uuid.uuid4()
+    return AccessContext(
+        tenant_id=an_id, workspace_id=an_id, principal_id=an_id, roles=frozenset(), plan_id="p"
+    )
 
 
 async def test_a_handled_request_reaches_the_sink_and_comes_back_summarised() -> None:
@@ -377,7 +401,8 @@ async def test_a_handled_request_reaches_the_sink_and_comes_back_summarised() ->
 
 
 def test_each_built_router_serves_its_own_handler() -> None:
-    """Two apps, two handlers: each request lands in its own app's sink."""
+    """Two apps, two handlers: each request lands in its own app's sink, under
+    the tenant of the verified caller."""
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -385,14 +410,15 @@ def test_each_built_router_serves_its_own_handler() -> None:
 
     first, second = InMemory{cls}Sink(), InMemory{cls}Sink()
     first_app, second_app = FastAPI(), FastAPI()
-    first_app.include_router(build_router(Handle{cls}(first)))
-    second_app.include_router(build_router(Handle{cls}(second)))
+    caller = _caller()
+    first_app.include_router(build_router(Handle{cls}(first), access_context=_caller))
+    second_app.include_router(build_router(Handle{cls}(second), access_context=lambda: caller))
 
     path = "/api/v1/{ctx.name.replace("_", "-")}/requests"
     response = TestClient(second_app).post(path, json={{"subject": "x"}})
 
     assert response.status_code == 200
-    assert len(second.recorded) == 1
+    assert [r.tenant_id for r in second.recorded] == [caller.tenant_id]
     assert first.recorded == []
 
 
@@ -602,14 +628,20 @@ def _patch_api(ctx: Context) -> None:
         "    # ---- BOUNDED CONTEXT ROUTERS MOUNT HERE ------------------------------\n",
         f"""    # Guarded on the dependency it needs: a context whose wiring is absent
     # mounts nothing rather than mounting a route that 500s on every call. The
-    # generated sample route takes no identity, so it also stays out of every
-    # deployed profile until the context replaces it with a real one.
+    # generated sample keeps its requests in memory and checks no scope, so it
+    # also stays out of every deployed profile until a real one replaces it.
     if container.{ctx.name}_handler is not None and not settings.is_deployed:
         from {p}.application.handlers import Handle{cls}
         from {p}.presentation.routes import build_router as build_{ctx.name}_router
 
+        from dw_api.dependencies.auth import get_access_context
+
         assert isinstance(container.{ctx.name}_handler, Handle{cls})
-        app.include_router(build_{ctx.name}_router(container.{ctx.name}_handler))
+        app.include_router(
+            build_{ctx.name}_router(
+                container.{ctx.name}_handler, access_context=get_access_context
+            )
+        )
 
 """,
         what="router mount",
@@ -758,12 +790,12 @@ def _format(ctx: Context) -> bool:
     ruff = shutil.which("ruff")
     if ruff is None:
         return False
-    # Fixed argv; every path comes from this script, none from the caller.
-    subprocess.run(
-        [ruff, "format", "--quiet", *(str(p) for p in _TOUCHED_PYTHON(ctx))],
-        cwd=REPO_ROOT,
-        check=True,
-    )
+    # Fixed argv; every path comes from this script, none from the caller. Import
+    # order depends on the name too: `dw_zeta` sorts after `dw_platform`,
+    # `dw_alpha` before it.
+    touched = [str(p) for p in _TOUCHED_PYTHON(ctx)]
+    for command in (["check", "--select", "I", "--fix"], ["format"]):
+        subprocess.run([ruff, *command, "--quiet", *touched], cwd=REPO_ROOT, check=True)
     return True
 
 
@@ -801,7 +833,9 @@ def main() -> None:
         "next: uv sync --all-packages, then make lint typecheck test-unit test-architecture\n"
         "still yours to add: migrations, configs/workers/"
         f"{ctx.name}.yaml, prompts, tool specs, and an eval dataset with"
-        " prompt_injection / cross_tenant_attack / missing_evidence coverage",
+        " prompt_injection / cross_tenant_attack / missing_evidence coverage,\n"
+        "a row in CONTEXT-MAP.md, and the glossary CONTEXT.md beside the package's"
+        " pyproject.toml once a term is settled",
         file=sys.stderr,
     )
 

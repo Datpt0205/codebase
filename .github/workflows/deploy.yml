@@ -20,6 +20,10 @@ on:
         type: choice
         options: [dev, uat, production]
         default: uat
+      ref:
+        description: "Branch, tag or commit. Production: the commit the customer accepted"
+        type: string
+        default: main
 
 jobs:
   dev:
@@ -46,7 +50,9 @@ jobs:
       cancel-in-progress: false
     steps:
       - name: Deploy UAT
-        run: bash /home/ubuntu/base_agent/scripts/deploy.sh main uat
+        env:
+          REF: ${{ github.event.inputs.ref }}
+        run: bash /home/ubuntu/base_agent/scripts/deploy.sh "$REF" uat
 
   production:
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.target == 'production'
@@ -58,4 +64,6 @@ jobs:
       cancel-in-progress: false
     steps:
       - name: Deploy production
-        run: bash /home/ubuntu/base_agent/scripts/deploy.sh main production
+        env:
+          REF: ${{ github.event.inputs.ref }}
+        run: bash /home/ubuntu/base_agent/scripts/deploy.sh "$REF" production

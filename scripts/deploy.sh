@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 # In-place deploy on a host that already holds the repo, the .env and the volumes.
 #
-#   scripts/deploy.sh <branch> [<environment>]
+#   scripts/deploy.sh <branch, tag or commit> [<environment>]
+#
+# A commit is how you deploy exactly what was accepted, and how you go back.
+# Going back does not undo a migration: when the version you leave changed data,
+# restore the backup taken before it (scripts/restore_postgres.sh).
+#
+# uat and production also need the hosting overlay (ADR 0009): it carries the
+# CORS origin the API refuses to start without, and Caddy.
 #
 # environment is one of: dev | uat | production. It selects the compose overlay,
 # and the overlay is what pins DW_API_PROFILE — so the environment a host runs
@@ -13,25 +20,29 @@
 # one that drifts is discovered during an incident.
 set -euo pipefail
 
-BRANCH="${1:?usage: deploy.sh <branch> [dev|uat|production]}"
+REF="${1:?usage: deploy.sh <branch, tag or commit> [dev|uat|production]}"
 ENVIRONMENT="${2:-dev}"
 DEPLOY_DIR="${DEPLOY_DIR:-/home/ubuntu/base_agent}"
 COMPOSE_BASE="infra/compose/docker-compose.yml"
 
 case "$ENVIRONMENT" in
   dev) OVERLAY="" ;;
-  uat) OVERLAY="-f infra/compose/docker-compose.uat.yml" ;;
-  production) OVERLAY="-f infra/compose/docker-compose.prod.yml" ;;
+  uat) OVERLAY="-f infra/compose/docker-compose.uat.yml -f infra/compose/docker-compose.host.yml" ;;
+  production) OVERLAY="-f infra/compose/docker-compose.prod.yml -f infra/compose/docker-compose.host.yml" ;;
   *) echo "unknown environment: $ENVIRONMENT (expected dev, uat or production)" >&2; exit 2 ;;
 esac
 
 cd "$DEPLOY_DIR"
 
 echo ">> environment : $ENVIRONMENT"
-echo ">> branch      : $BRANCH"
-git fetch origin --quiet
-git checkout -B "$BRANCH" "origin/$BRANCH"
-git reset --hard "origin/$BRANCH"
+echo ">> asked for   : $REF"
+git fetch origin --tags --quiet
+# A branch means what the remote holds, never this host's old copy of it.
+TARGET=$(git rev-parse --verify --quiet "origin/$REF^{commit}" \
+  || git rev-parse --verify --quiet "$REF^{commit}") \
+  || { echo "no such branch, tag or commit: $REF" >&2; exit 2; }
+echo ">> was         : $(git rev-parse --short HEAD)"
+git checkout --quiet --force --detach "$TARGET"
 echo ">> HEAD        : $(git rev-parse --short HEAD) $(git log -1 --format=%s)"
 
 # shellcheck disable=SC2086  # OVERLAY is a deliberate word-split of compose flags
@@ -42,13 +53,18 @@ COMPOSE=(docker compose --env-file .env -f "$COMPOSE_BASE" $OVERLAY)
 # Migrations run as the one-shot `migrate` service inside `up`. It exits 0 and
 # is not part of the health gate below, which watches only the long-lived apps.
 echo ">> waiting for the apps to report healthy..."
-DEADLINE=$((SECONDS + 300))
+DEADLINE=$((SECONDS + ${DEPLOY_WAIT_SECONDS:-300}))
 while [ "$SECONDS" -lt "$DEADLINE" ]; do
-  unhealthy=$("${COMPOSE[@]}" ps --format '{{.Name}} {{.Status}}' \
-    | grep -E 'dw-(api|worker|web)-1' | grep -v healthy || true)
+  # Each app must be there AND say "(healthy)": "(unhealthy)" holds the word
+  # healthy too, and an app missing from the list is not a healthy one.
+  status=$("${COMPOSE[@]}" ps --format '{{.Service}} {{.Status}}' || true)
+  unhealthy=""
+  for app in api worker web; do
+    grep -qE "^$app .*\(healthy\)" <<<"$status" || unhealthy="$unhealthy $app"
+  done
   if [ -z "$unhealthy" ]; then
     echo ">> all healthy:"
-    "${COMPOSE[@]}" ps --format '{{.Name}}\t{{.Status}}' | grep -E 'dw-(api|worker|web)-1'
+    grep -E '^(api|worker|web) ' <<<"$status"
     exit 0
   fi
   sleep 5

@@ -20,7 +20,8 @@ COMPOSE := docker compose --env-file .env -f infra/compose/docker-compose.yml
         db-migrate migrate lint format typecheck \
         test-unit coverage test-integration test-architecture test-contract test-hooks \
         test-e2e test-web test-all eval-smoke test-eval-smoke \
-        generate-contracts new-context release-manifest release-manifest-check ci
+        generate-contracts new-context release-manifest release-manifest-check ci \
+        sdlc-new sdlc-status sdlc-check sdlc-srs seed-dev smoke-sign-in
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -65,6 +66,12 @@ db-migrate: ## Run database migrations (alias: migrate)
 
 migrate: db-migrate ## Alias for db-migrate
 
+seed-dev: ## Demo tenants and users, each with a login (local only; needs infra-up, migrate)
+	bash -c 'set -a; . ./.env; set +a; uv run python scripts/seed_dev.py && uv run python scripts/keycloak_dev_users.py'
+
+smoke-sign-in: ## Sign in as a demo user through Keycloak and ask the API who it is
+	bash -c 'set -a; . ./.env; set +a; uv run python scripts/smoke_sign_in.py $(or $(EMAIL),an.nguyen@alpha.local)'
+
 # ---------------------------------------------------------------------- dev --
 dev: ## Run API + worker + web locally (infra must be up)
 	bash scripts/dev.sh
@@ -103,8 +110,9 @@ test-architecture: ## Import-boundary + declared-dependency checks
 test-contract: ## API/event/tool contract tests
 	uv run pytest -m contract || test $$? -eq 5  # exit 5 = no tests collected yet
 
-test-hooks: ## Coding-agent harness hooks (.claude/hooks) against throwaway repos
+test-hooks: ## Agent hooks, deploy and backup scripts, against throwaway repos
 	bash scripts/test_claude_hooks.sh
+	bash scripts/test_deploy.sh
 
 test-e2e: ## End-to-end vertical slice tests (requires full stack)
 	uv run pytest -m e2e || test $$? -eq 5
@@ -139,6 +147,20 @@ new-context: ## Scaffold a bounded context wired into all 13 seams (NAME=sales_c
 	@test -n "$(NAME)" || (echo "usage: make new-context NAME=sales_chat" && exit 1)
 	uv run python scripts/new_context.py --name $(NAME)
 	uv sync --all-packages
+
+sdlc-new: ## Start a product's documents from the templates (NAME=leave-requests)
+	@test -n "$(NAME)" || (echo "usage: make sdlc-new NAME=leave-requests" && exit 1)
+	uv run python scripts/sdlc.py new $(NAME)
+
+sdlc-status: ## Where each product stands and its next step
+	uv run python scripts/sdlc.py status
+
+sdlc-check: ## Requirements traced to tickets, tests and acceptance; statuses earned
+	uv run python scripts/sdlc.py check
+
+sdlc-srs: ## One SRS for the customer, from srs.md and the specs (NAME=, DOCX=1 for Word)
+	@test -n "$(NAME)" || (echo "usage: make sdlc-srs NAME=leave-requests [DOCX=1]" && exit 1)
+	uv run python scripts/sdlc.py srs $(NAME) $(if $(DOCX),--docx)
 
 generate-contracts: ## Export OpenAPI snapshot + regenerate TS types (per context)
 	uv run python scripts/generate_contracts.py

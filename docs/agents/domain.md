@@ -23,6 +23,7 @@ If any of these files don't exist, **proceed silently**. Don't flag their absenc
 ├── CLAUDE.md                              ← architecture of record
 ├── docs/
 │   ├── adr/                               ← system-wide (platform) decisions
+│   ├── products/<product>/                ← what each product must do, and its proof
 │   └── platform/CONTEXT.md                ← platform glossary
 └── packages/python/
     └── dw_<name>/                         ← one per bounded context
@@ -30,8 +31,9 @@ If any of these files don't exist, **proceed silently**. Don't flag their absenc
         └── docs/adr/                      ← that context's decisions
 ```
 
-A new bounded context (`make new-context`) gets its own `CONTEXT.md` and
-`docs/adr/` inside its package, and one line in `CONTEXT-MAP.md`.
+A new bounded context (`make new-context`) has its row in `CONTEXT-MAP.md` added
+by hand, and its `CONTEXT.md` and `docs/adr/` written inside its package when
+the first term or decision is settled.
 
 ## Decisions are not all settled
 

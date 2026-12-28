@@ -317,6 +317,17 @@ scans what is staged against a deny-list kept outside the checkout
 (`DW_PUBLIC_REPO_DENYLIST`), from pre-commit and from the commit gate. Without
 a deny-list on the machine it skips and says so.
 
+## Delivery
+
+A product goes from survey to acceptance through the steps, judges and three
+human gates of `.claude/rules/sdlc.md`; `/sdlc` conducts them, and
+`docs/sdlc/README.md` explains them to people. Read the spec of what you are
+about to change (`docs/products/<product>/specs/`) and change it first.
+Technology is chosen for each customer's environment
+(`.claude/skills/sa-plan/references/technology-fit.md`): "Required stack" is
+the default a plan may leave with an ADR, the trust boundaries in this file are
+not (ADR 0038).
+
 ## Work style
 
 1. Inspect before changing.
@@ -397,6 +408,13 @@ the summary. See `docs/agents/issue-tracker.md`.
 The five default roles (`needs-triage`, `needs-info`, `ready-for-agent`,
 `ready-for-human`, `wontfix`), written as a ticket's `Status:` line. See
 `docs/agents/triage-labels.md`.
+
+### Delivery record
+
+`docs/products/<product>/` holds what lasts (discovery, SRS, specs, screens,
+plan, test cases, acceptance, reviews, lessons); the tracker holds tickets.
+`make sdlc-status` says what is next, `make sdlc-check` what is broken, and
+`docs/sdlc/example/` shows a filled one.
 
 ### Domain docs
 

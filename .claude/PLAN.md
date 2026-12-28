@@ -15,6 +15,7 @@ git: every slice's commit message, and the pre-split narrative at
 | Agent runtime and memory (Mốc 0–6) | `.claude/plans/platform-runtime.md` | Done but for named gaps        |
 | Web UI shell (Ant Design v6)       | `.claude/plans/web-ui.md`           | antd everywhere, CSP done      |
 | Chat channels (Zalo)               | `.claude/plans/channels.md`         | Removed 2026-12-08; Teams next |
+| AI-SDLC: survey to acceptance      | `.claude/plans/ai-sdlc.md`          | Rehearsed; first real run owed |
 
 After working in an area, update its file. Update this index only when an
 area's state, the next step or a decision owed changes. A new area gets its

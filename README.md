@@ -34,15 +34,38 @@ three declared seams and inherits everything above.
 
 ## Getting started
 
+You need: Git (on Windows with Git Bash), GNU make, Docker with Compose,
+[uv](https://docs.astral.sh/uv/), Node 22 with pnpm, and Claude Code to work
+with the agents.
+
 ```bash
-make bootstrap        # Python (uv) + Node (pnpm) dependencies
-cp .env.example .env  # then fill in the secrets it names
+make bootstrap        # Python (uv) + Node (pnpm) dependencies; writes .env
+                      # then replace the change-me values in .env
 make infra-up         # Postgres, Qdrant, Valkey, S3 (SeaweedFS), Keycloak, docgen
 make migrate          # create the schema
+make seed-dev         # demo users; they sign in with DW_DEV_USER_PASSWORD
 make dev              # api + worker + web, with reload
+make smoke-sign-in    # in another terminal: a demo user signs in, end to end
 ```
 
 Everything is also runnable as containers: `make docker-up`.
+
+---
+
+## Building a product with a team of agents
+
+One person directs agents that act as business analyst, product owner,
+architect, designer, developer, tester and security reviewer, and decides at
+three gates. Guide (in Vietnamese): [docs/sdlc](docs/sdlc/README.md). A filled
+example: [docs/sdlc/example](docs/sdlc/example/).
+
+```bash
+make sdlc-new NAME=leave-requests   # the product's documents, from templates
+make sdlc-status                    # where it stands and what is next
+make sdlc-check                     # every requirement traced, every status earned
+```
+
+In Claude Code, `/sdlc` walks the steps.
 
 ---
 
@@ -116,8 +139,12 @@ docker compose -f infra/compose/docker-compose.yml \
 One deploy path for all three environments, run by CI or by hand:
 
 ```bash
-scripts/deploy.sh <branch> <dev|uat|production>
+scripts/deploy.sh <branch, tag or commit> <dev|uat|production>
 ```
+
+Production gets the commit the customer accepted, by name. The same command
+with an older commit goes back; it does not undo a migration. The `ops-release`
+skill walks a release, a new host and the restore rehearsal.
 
 ---
 

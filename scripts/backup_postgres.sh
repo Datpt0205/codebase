@@ -16,9 +16,23 @@
 # proves dump -> restore -> migrate-heads round-trips; that is not the same
 # claim as a human having run restore_postgres.sh against this specific host.
 #
+# What it does NOT hold: the other databases on this server (Keycloak's accounts
+# are in `keycloak`: run it again with PG_DB=keycloak), the files in the object
+# store, and Qdrant (rebuilt by scripts/knowledge_reindex.py).
+#
 # Install (on the server, as the ubuntu user):
 #   crontab -e   →   15 2 * * *  /home/ubuntu/base_agent/scripts/backup_postgres.sh >> /home/ubuntu/pg_backups/backup.log 2>&1
 set -euo pipefail
+
+# cron starts with an empty environment, so read what the upload needs from the
+# checkout's .env. A value already set wins. Read, not sourced: .env is data.
+ENV_FILE="${ENV_FILE:-$(cd "$(dirname "$0")/.." && pwd)/.env}"
+for name in MINIO_ROOT_USER MINIO_ROOT_PASSWORD MINIO_ENDPOINT S3_BUCKET_PG_BACKUPS; do
+  if [ -z "${!name:-}" ] && [ -f "$ENV_FILE" ]; then
+    value=$(grep -E "^$name=" "$ENV_FILE" | tail -1 | cut -d= -f2- | tr -d '\r' || true)
+    if [ -n "$value" ]; then export "$name=$value"; fi
+  fi
+done
 
 # This checkout's own container: compose names it after the project, and
 # a second dw-based checkout on the same host owns "dw-postgres-1".
@@ -28,6 +42,10 @@ PG_USER="${PG_USER:-dw_admin}"
 DEST="${BACKUP_DIR:-/home/ubuntu/pg_backups}"
 KEEP_DAYS="${BACKUP_KEEP_DAYS:-14}"
 MINIO_ENDPOINT="${MINIO_ENDPOINT:-http://127.0.0.1:9000}"
+case "$MINIO_ENDPOINT" in
+  *127.0.0.1* | *localhost*)
+    echo "WARNING: MINIO_ENDPOINT is this machine; losing it loses the copy too" >&2 ;;
+esac
 S3_BUCKET_PG_BACKUPS="${S3_BUCKET_PG_BACKUPS:-dw-pg-backups}"
 
 # The off-box copy goes through rclone in a container: a generic S3 client,
