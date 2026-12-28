@@ -274,7 +274,9 @@ SUITES: dict[str, Suite] = {
             (
                 "uv export --all-packages --all-extras --no-emit-workspace "
                 '--format requirements.txt > "$QA_OUT/requirements.txt"',
-                f'uvx {PIP_AUDIT} -r "$QA_OUT/requirements.txt" --disable-pip',
+                f'uvx {PIP_AUDIT} -r "$QA_OUT/requirements.txt" --disable-pip'
+                # The dated ignores, the one list CI reads too.
+                " $(uv run python scripts/pip_audit_ignores.py)",
             ),
             "pip-audit, optional extras included",
         ),
