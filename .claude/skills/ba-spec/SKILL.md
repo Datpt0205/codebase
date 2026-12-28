@@ -14,14 +14,14 @@ Inputs: an approved `discovery.md`. Outputs: `srs.md`, and one
    scope, users, the list of specs, the `NFR-` rows with a number and a way to
    measure each.
 2. **Write each requirement** as one row:
-   - **Khi**: a condition someone can set up. **Thì**: one result someone can
-     see. Two independent results are two rows.
-   - The words of the person who does the job. Tables, functions, settings
-     keys and product names of technology belong to the plan.
-   - **Nguồn**: the `BR-`, `QD-`, `NFR-` or ADR it comes from.
-   - A message the user sees is quoted exactly.
-   - A number the customer may change says so: "30 ngày (công ty chỉnh được)".
-   - "Từ chối" means refused where the change happens, not a hidden button.
+    - **Khi**: a condition someone can set up. **Thì**: one result someone can
+      see. Two independent results are two rows.
+    - The words of the person who does the job. Tables, functions, settings
+      keys and product names of technology belong to the plan.
+    - **Nguồn**: the `BR-`, `QD-`, `NFR-` or ADR it comes from.
+    - A message the user sees is quoted exactly.
+    - A number the customer may change says so: "30 ngày (công ty chỉnh được)".
+    - "Từ chối" means refused where the change happens, not a hidden button.
 3. **Write what goes wrong**: missing, unreadable, late, duplicated, refused,
    the model unavailable, the outside system down. Each says what the user
    sees and what they do next.

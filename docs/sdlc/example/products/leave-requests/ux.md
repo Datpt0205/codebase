@@ -11,10 +11,10 @@ Trưởng nhóm mở vài phút mỗi ngày để trả lời đơn đang chờ.
 
 ## Bản đồ màn hình
 
-| Màn hình        | Đường dẫn       | Vai                  | Việc chính (một việc)   | Spec  |
-| --------------- | --------------- | -------------------- | ----------------------- | ----- |
-| Đơn chờ trả lời | /leave          | Trưởng nhóm, Nhân sự | chọn đơn cần trả lời    | NP-01 |
-| Một đơn         | /leave/[id]     | Trưởng nhóm, Nhân sự | duyệt hoặc từ chối      | NP-01 |
+| Màn hình        | Đường dẫn   | Vai                  | Việc chính (một việc) | Spec  |
+| --------------- | ----------- | -------------------- | --------------------- | ----- |
+| Đơn chờ trả lời | /leave      | Trưởng nhóm, Nhân sự | chọn đơn cần trả lời  | NP-01 |
+| Một đơn         | /leave/[id] | Trưởng nhóm, Nhân sự | duyệt hoặc từ chối    | NP-01 |
 
 ## Từng màn hình
 
@@ -24,9 +24,9 @@ Trưởng nhóm mở vài phút mỗi ngày để trả lời đơn đang chờ.
 
 ## Dùng lại và làm mới
 
-| Thành phần          | Có sẵn trong @dw/ui hoặc antd | Làm mới vì sao |
-| ------------------- | ----------------------------- | -------------- |
-| Khung, bảng, nhãn   | có                            |                |
+| Thành phần        | Có sẵn trong @dw/ui hoặc antd | Làm mới vì sao |
+| ----------------- | ----------------------------- | -------------- |
+| Khung, bảng, nhãn | có                            |                |
 
 ## Token cần thêm hoặc đổi
 

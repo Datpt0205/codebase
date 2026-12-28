@@ -4,13 +4,13 @@ Buổi nghiệm thu tốt là buổi không có gì bất ngờ. Khách tự b�
 
 ## Thống nhất trước, từ lúc ký yêu cầu
 
-| Cần chốt | Gợi ý |
-| --- | --- |
-| Thế nào là đạt | Mọi yêu cầu bắt buộc đạt. Lỗi nhỏ được để lại tối đa bao nhiêu, sửa trong mấy ngày |
-| Ai ký | Tên người, không chỉ tên phòng |
-| Thử trên dữ liệu nào | Dữ liệu giống thật, khách đồng ý trước |
-| Phần AI đọc đúng bao nhiêu thì chấp nhận | Một tỷ lệ trên một bộ hồ sơ cố định, kèm việc phải làm khi AI không chắc |
-| Yêu cầu mới phát sinh | Ghi riêng, báo giá riêng, không chặn nghiệm thu |
+| Cần chốt                                 | Gợi ý                                                                              |
+| ---------------------------------------- | ---------------------------------------------------------------------------------- |
+| Thế nào là đạt                           | Mọi yêu cầu bắt buộc đạt. Lỗi nhỏ được để lại tối đa bao nhiêu, sửa trong mấy ngày |
+| Ai ký                                    | Tên người, không chỉ tên phòng                                                     |
+| Thử trên dữ liệu nào                     | Dữ liệu giống thật, khách đồng ý trước                                             |
+| Phần AI đọc đúng bao nhiêu thì chấp nhận | Một tỷ lệ trên một bộ hồ sơ cố định, kèm việc phải làm khi AI không chắc           |
+| Yêu cầu mới phát sinh                    | Ghi riêng, báo giá riêng, không chặn nghiệm thu                                    |
 
 Phần AI cần nói rõ vì nó không đúng tuyệt đối. Khách yên tâm khi thấy hai điều: khi không chắc thì nó nói là không chắc, và việc quan trọng luôn có người duyệt.
 
@@ -31,22 +31,22 @@ Phần AI cần nói rõ vì nó không đúng tuyệt đối. Khách yên tâm 
 4. **Không sửa tại chỗ.** Ghi lại, sửa sau, thử lại.
 5. **Ký trước khi rời phòng,** kể cả khi còn việc nhỏ. Việc còn lại ghi rõ ai làm, hạn nào.
 
-| Mã | Yêu cầu | Các bước | Phải thấy | Kết quả | Người xác nhận, ngày |
-| --- | --- | --- | --- | --- | --- |
-| UAT-01 | NP-01.01 | Gửi thư xin nghỉ hai ngày, mở danh sách chờ sau 5 phút | Đơn hiện ra, đúng số ngày | | |
-| UAT-02 | NP-01.03 | Duyệt đơn xin 4 ngày khi còn 3 | Bị từ chối, thấy lý do | | |
+| Mã     | Yêu cầu  | Các bước                                               | Phải thấy                 | Kết quả | Người xác nhận, ngày |
+| ------ | -------- | ------------------------------------------------------ | ------------------------- | ------- | -------------------- |
+| UAT-01 | NP-01.01 | Gửi thư xin nghỉ hai ngày, mở danh sách chờ sau 5 phút | Đơn hiện ra, đúng số ngày |         |                      |
+| UAT-02 | NP-01.03 | Duyệt đơn xin 4 ngày khi còn 3                         | Bị từ chối, thấy lý do    |         |                      |
 
 ## Bàn giao những gì
 
-| Món | Dành cho |
-| --- | --- |
-| SRS đã ký và biên bản nghiệm thu | người quản lý bên khách |
-| Hướng dẫn sử dụng theo từng vai | người dùng |
-| Hướng dẫn vận hành: bật, tắt, xem lỗi, sao lưu, khôi phục | IT của khách |
-| Kiến trúc, bảo mật, dữ liệu đi đâu | IT và bộ phận an toàn thông tin |
-| Tài khoản và mật khẩu, gửi qua kênh an toàn, đổi ngay sau khi nhận | IT |
-| Danh sách việc còn lại và người chịu trách nhiệm | cả hai bên |
-| Gọi ai khi có sự cố, trả lời trong bao lâu | cả hai bên |
+| Món                                                                | Dành cho                        |
+| ------------------------------------------------------------------ | ------------------------------- |
+| SRS đã ký và biên bản nghiệm thu                                   | người quản lý bên khách         |
+| Hướng dẫn sử dụng theo từng vai                                    | người dùng                      |
+| Hướng dẫn vận hành: bật, tắt, xem lỗi, sao lưu, khôi phục          | IT của khách                    |
+| Kiến trúc, bảo mật, dữ liệu đi đâu                                 | IT và bộ phận an toàn thông tin |
+| Tài khoản và mật khẩu, gửi qua kênh an toàn, đổi ngay sau khi nhận | IT                              |
+| Danh sách việc còn lại và người chịu trách nhiệm                   | cả hai bên                      |
+| Gọi ai khi có sự cố, trả lời trong bao lâu                         | cả hai bên                      |
 
 **Diễn tập khôi phục dữ liệu một lần trước mặt IT của khách.** Bản sao lưu chưa từng khôi phục thử thì chưa chắc dùng được.
 

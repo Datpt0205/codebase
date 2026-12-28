@@ -10,11 +10,11 @@ the rule goes. "Model first, rule behind it" is two answers to one question
 (`failure-modes.md` #2), and the rule is the one that fails on input nobody
 formatted for it.
 
-| Code that | Example | Afterwards |
-| --- | --- | --- |
-| **reads or judges** words | cell splitting, "4 tấn" compared with "500 kg" as 4 < 500, a keyword list | removed, with its helpers and tests |
-| **keeps** the model's answer | the schema; an id must be one the case knows; a quoted span must be in the text | stays, and is written first |
-| **decides an effect** | authorisation, approval, budget, a write, tenant scope | never moves: stop and say so |
+| Code that                    | Example                                                                         | Afterwards                          |
+| ---------------------------- | ------------------------------------------------------------------------------- | ----------------------------------- |
+| **reads or judges** words    | cell splitting, "4 tấn" compared with "500 kg" as 4 < 500, a keyword list       | removed, with its helpers and tests |
+| **keeps** the model's answer | the schema; an id must be one the case knows; a quoted span must be in the text | stays, and is written first         |
+| **decides an effect**        | authorisation, approval, budget, a write, tenant scope                          | never moves: stop and say so        |
 
 A number that goes on a document is read by code from the span the model
 copied, never taken as the model's own number.

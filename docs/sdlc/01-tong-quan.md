@@ -10,26 +10,26 @@ Agent viết code rất nhanh. Vì vậy phần chậm và dễ sai đã chuyể
 - **Sửa chỗ này hỏng chỗ kia.** Phiên làm việc sau không nhớ phiên trước đã chốt gì.
 - **Tự khen mình.** Hỏi agent "xong chưa", nó thường trả lời là xong.
 
-Cả ba đều không giải quyết được bằng model mạnh hơn. Cách chữa là ghi ra giấy, có người khác soi, và có máy kiểm.
+Model mạnh hơn giúp bớt chứ không chữa hết. Cách chữa là ghi ra giấy, có người khác soi, và có máy kiểm.
 
 ## Mười bước, ba lần người quyết
 
 ![Mười bước từ khảo sát đến bài học](images/quy-trinh.png)
 
-| Bước | Vai | Làm gì | Để lại gì | Ai soi |
-| --- | --- | --- | --- | --- |
-| 1. Khảo sát | BA | Đọc tài liệu, nghe ghi âm, vẽ quy trình, tìm ngoại lệ | Bản khảo sát | Người |
-| 2. Viết yêu cầu | BA | Tách thành từng chức năng, viết từng yêu cầu kiểm tra được | SRS cho khách, spec cho máy | |
-| 3. Soi yêu cầu | PO | Tìm chỗ thiếu, sai nguồn, hiểu được hai kiểu | Biên bản rà soát | **Người duyệt, lần 1** |
-| 4. Thiết kế màn hình | UX/UI | Chọn màn hình, trạng thái, câu chữ, làm bản nháp bấm thử | Bản giao diện | Người dùng thử |
-| 5. Chọn hướng kỹ thuật | SA | So ít nhất hai phương án, chạy thử chỗ rủi ro nhất | Phương án và các quyết định kỹ thuật (ADR) | Tech lead |
-| 6. Chia việc, viết test case | Tech lead, tester | Cắt thành việc nhỏ, viết test case trước khi có code | Ticket, test case | **Người duyệt, lần 2** |
-| 7. Viết code | Dev | Mỗi ticket một agent, viết test trước | Code và test | Agent review code |
-| 8. Kiểm tra | Tester, bảo mật | Đối chiếu code với spec, chạy test tự động, quét theo OWASP | Biên bản đối chiếu và bảo mật | Ba agent độc lập |
-| 9. Nghiệm thu | Triển khai | Khách tự bấm thử theo kịch bản | Biên bản nghiệm thu | **Khách ký, lần 3** |
-| 10. Rút bài học | Cả đội | Biến mỗi lỗi thành một luật hoặc một bài kiểm tra | Bộ dùng chung tốt hơn | Người |
+| Bước                         | Vai               | Làm gì                                                      | Để lại gì                                  | Ai soi                 |
+| ---------------------------- | ----------------- | ----------------------------------------------------------- | ------------------------------------------ | ---------------------- |
+| 1. Khảo sát                  | BA                | Đọc tài liệu, nghe ghi âm, vẽ quy trình, tìm ngoại lệ       | Bản khảo sát                               | Người                  |
+| 2. Viết yêu cầu              | BA                | Tách thành từng chức năng, viết từng yêu cầu kiểm tra được  | SRS cho khách, spec cho máy                | PO, ở bước 3           |
+| 3. Soi yêu cầu               | PO                | Tìm chỗ thiếu, sai nguồn, hiểu được hai kiểu                | Biên bản rà soát                           | **Người duyệt, lần 1** |
+| 4. Thiết kế màn hình         | UX/UI             | Chọn màn hình, trạng thái, câu chữ, làm bản nháp bấm thử    | Bản giao diện                              | Người dùng thử         |
+| 5. Chọn hướng kỹ thuật       | SA                | So ít nhất hai phương án, chạy thử chỗ rủi ro nhất          | Phương án và các quyết định kỹ thuật (ADR) | Tech lead              |
+| 6. Chia việc, viết test case | Tech lead, tester | Cắt thành việc nhỏ, viết test case trước khi có code        | Ticket, test case                          | **Người duyệt, lần 2** |
+| 7. Viết code                 | Dev               | Mỗi ticket một agent, viết test trước                       | Code và test                               | Agent review code      |
+| 8. Kiểm tra                  | Tester, bảo mật   | Đối chiếu code với spec, chạy test tự động, quét theo OWASP | Biên bản đối chiếu và bảo mật              | Ba agent độc lập       |
+| 9. Nghiệm thu                | Triển khai        | Khách tự bấm thử theo kịch bản                              | Biên bản nghiệm thu                        | **Khách ký, lần 3**    |
+| 10. Rút bài học              | Cả đội            | Biến mỗi lỗi thành một luật hoặc một bài kiểm tra           | Bộ dùng chung tốt hơn                      | Người                  |
 
-Ngoài ba lần đó, đội agent tự chạy. Người chỉ bị gọi khi có câu hỏi thật sự không ai trong tài liệu trả lời được.
+Ngoài ba lần đó, đội agent tự chạy. Nó chỉ hỏi khi tài liệu không trả lời được.
 
 ## Bốn nguyên tắc giữ chất lượng
 
@@ -55,12 +55,12 @@ Khách không nhìn thấy công nghệ phía sau. Họ nhìn màn hình, và ha
 
 ## Cái gì giữ nguyên, cái gì thay theo khách
 
-| Giữ nguyên | Thay theo khách |
-| --- | --- |
-| Mười bước và ba lần người quyết | Quy trình, quy tắc, câu chữ nghiệp vụ |
-| Bộ mẫu tài liệu và lệnh kiểm tra | Model, SDK, cách nối với hệ thống của khách |
-| Tách dữ liệu từng công ty, phân quyền, nhật ký | Màu thương hiệu, màn hình riêng |
-| Người duyệt trước khi gửi, trả tiền, ghi sổ | Việc nào được tự chạy, việc nào phải chờ người |
+| Giữ nguyên                                     | Thay theo khách                                |
+| ---------------------------------------------- | ---------------------------------------------- |
+| Mười bước và ba lần người quyết                | Quy trình, quy tắc, câu chữ nghiệp vụ          |
+| Bộ mẫu tài liệu và lệnh kiểm tra               | Model, SDK, cách nối với hệ thống của khách    |
+| Tách dữ liệu từng công ty, phân quyền, nhật ký | Màu thương hiệu, màn hình riêng                |
+| Người duyệt trước khi gửi, trả tiền, ghi sổ    | Việc nào được tự chạy, việc nào phải chờ người |
 
 ## Điều cần nói thẳng
 

@@ -20,11 +20,11 @@ Nhân viên xin nghỉ qua thư. Nhân sự đọc từng thư, tra số ngày p
 
 ## Người tham gia
 
-| Vai          | Làm gì trong quy trình    | Được quyết gì       | Người thật để hỏi |
-| ------------ | ------------------------- | ------------------- | ----------------- |
-| Nhân viên    | gửi đơn                   | rút đơn của mình    | Nhân viên A       |
-| Trưởng nhóm  | đọc và trả lời đơn        | duyệt hoặc từ chối  | Trưởng nhóm B     |
-| Nhân sự      | giữ số ngày phép          | sửa số ngày phép    | Nhân sự C         |
+| Vai         | Làm gì trong quy trình | Được quyết gì      | Người thật để hỏi |
+| ----------- | ---------------------- | ------------------ | ----------------- |
+| Nhân viên   | gửi đơn                | rút đơn của mình   | Nhân viên A       |
+| Trưởng nhóm | đọc và trả lời đơn     | duyệt hoặc từ chối | Trưởng nhóm B     |
+| Nhân sự     | giữ số ngày phép       | sửa số ngày phép   | Nhân sự C         |
 
 ## Quy trình hiện tại
 
@@ -50,36 +50,36 @@ flowchart LR
 
 ## Trường hợp ngoại lệ
 
-| Trường hợp                   | Tần suất    | Hôm nay xử lý thế nào      |
-| ---------------------------- | ----------- | -------------------------- |
-| Thư không ghi ngày về        | thường gặp  | nhân sự hỏi lại            |
-| Trưởng nhóm vắng             | vài lần/tháng | đơn nằm chờ              |
+| Trường hợp            | Tần suất      | Hôm nay xử lý thế nào |
+| --------------------- | ------------- | --------------------- |
+| Thư không ghi ngày về | thường gặp    | nhân sự hỏi lại       |
+| Trưởng nhóm vắng      | vài lần/tháng | đơn nằm chờ           |
 
 ## Quy tắc nghiệp vụ
 
-| Mã    | Quy tắc                                      | Ví dụ bằng số                              | Nguồn                          |
-| ----- | -------------------------------------------- | ------------------------------------------ | ------------------------------ |
-| BR-01 | Đơn cần ngày bắt đầu và ngày kết thúc        | "nghỉ từ 5/3" chưa đủ                      | Quy chế nghỉ phép, mục 2       |
-| BR-02 | Không duyệt quá số ngày phép còn lại         | còn 3 ngày, xin 4 ngày thì không duyệt được | Quy chế nghỉ phép, mục 4       |
-| BR-03 | Chỉ trưởng nhóm của nhân viên được duyệt     | trưởng nhóm khác không duyệt thay          | Nhân sự C, phỏng vấn 2026-12-20 |
-| BR-04 | Số ngày xin là số ngày làm việc, tính cả ngày đầu và ngày cuối | thứ Năm 5/3 đến thứ Sáu 6/3 là 2 ngày | Quy chế nghỉ phép, mục 3 |
+| Mã    | Quy tắc                                                        | Ví dụ bằng số                               | Nguồn                           |
+| ----- | -------------------------------------------------------------- | ------------------------------------------- | ------------------------------- |
+| BR-01 | Đơn cần ngày bắt đầu và ngày kết thúc                          | "nghỉ từ 5/3" chưa đủ                       | Quy chế nghỉ phép, mục 2        |
+| BR-02 | Không duyệt quá số ngày phép còn lại                           | còn 3 ngày, xin 4 ngày thì không duyệt được | Quy chế nghỉ phép, mục 4        |
+| BR-03 | Chỉ trưởng nhóm của nhân viên được duyệt                       | trưởng nhóm khác không duyệt thay           | Nhân sự C, phỏng vấn 2026-12-20 |
+| BR-04 | Số ngày xin là số ngày làm việc, tính cả ngày đầu và ngày cuối | thứ Năm 5/3 đến thứ Sáu 6/3 là 2 ngày       | Quy chế nghỉ phép, mục 3        |
 
 ## Dữ liệu và hệ thống
 
-| Hệ thống     | Đọc gì            | Ghi gì          | Cách nối cho phép | Ai cấp quyền |
-| ------------ | ----------------- | --------------- | ----------------- | ------------ |
-| Sổ nghỉ phép | số ngày còn lại   | đơn đã duyệt    | API               | Nhân sự C    |
+| Hệ thống     | Đọc gì          | Ghi gì       | Cách nối cho phép | Ai cấp quyền |
+| ------------ | --------------- | ------------ | ----------------- | ------------ |
+| Sổ nghỉ phép | số ngày còn lại | đơn đã duyệt | API               | Nhân sự C    |
 
 ## Quyết định
 
-| Mã    | Ngày       | Ai        | Nội dung                                             |
-| ----- | ---------- | --------- | ---------------------------------------------------- |
-| QD-01 | 2026-12-21 | Nhân sự C | Digital Worker ghi sổ sau khi trưởng nhóm đã duyệt   |
+| Mã    | Ngày       | Ai        | Nội dung                                                           |
+| ----- | ---------- | --------- | ------------------------------------------------------------------ |
+| QD-01 | 2026-12-21 | Nhân sự C | Digital Worker ghi sổ sau khi trưởng nhóm đã duyệt                 |
 | QD-02 | 2026-12-21 | Nhân sự C | Digital Worker tự gửi thư báo kết quả, vì thư chỉ đi trong công ty |
-| QD-03 | 2026-12-21 | Nhân sự C | Nhân viên rút đơn để đợt sau, trước mắt nhắn nhân sự |
+| QD-03 | 2026-12-21 | Nhân sự C | Nhân viên rút đơn để đợt sau, trước mắt nhắn nhân sự               |
 
 ## Câu hỏi còn mở
 
-| Mã    | Câu hỏi                                   | Hỏi ai    | Chặn? | Trả lời |
-| ----- | ----------------------------------------- | --------- | ----- | ------- |
-| CH-01 | Trưởng nhóm vắng thì ai duyệt thay?       | Nhân sự C | không |         |
+| Mã    | Câu hỏi                             | Hỏi ai    | Chặn? | Trả lời |
+| ----- | ----------------------------------- | --------- | ----- | ------- |
+| CH-01 | Trưởng nhóm vắng thì ai duyệt thay? | Nhân sự C | không |         |

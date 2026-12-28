@@ -18,11 +18,11 @@ hand, late, and features that were right were broken by sessions that guessed.
 
 Three toolkits cover parts of it, read on 2026-12-28:
 
-| Toolkit | Version | Gives | Costs here |
-| --- | --- | --- | --- |
-| Matt Pocock's skills | plugin 1.3.1 (upstream 1.3.2) | interview, glossary, prototype, research, TDD, review; small and composable; installed already | no BA, PO or acceptance step |
-| Spec Kit | 1.5.1 | constitution, spec, plan, tasks, a pass that checks code against intent | its own `specs/`, plan and constitution beside `CLAUDE.md`, `.claude/plans/` and the ADRs |
-| BMAD Method | 7.3.0 | named roles from analyst to developer, a ticket store | its own runtime (`_bmad/`), ticket store and project context |
+| Toolkit              | Version                       | Gives                                                                                          | Costs here                                                                                |
+| -------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Matt Pocock's skills | plugin 1.3.1 (upstream 1.3.2) | interview, glossary, prototype, research, TDD, review; small and composable; installed already | no BA, PO or acceptance step                                                              |
+| Spec Kit             | 1.5.1                         | constitution, spec, plan, tasks, a pass that checks code against intent                        | its own `specs/`, plan and constitution beside `CLAUDE.md`, `.claude/plans/` and the ADRs |
+| BMAD Method          | 7.3.0                         | named roles from analyst to developer, a ticket store                                          | its own runtime (`_bmad/`), ticket store and project context                              |
 
 ## Decision
 

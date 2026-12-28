@@ -54,7 +54,8 @@ def _product(record: Path, repo: Path = REPO) -> Any:
 
 def _edit(record: Path, file: str, old: str, new: str) -> None:
     path = record / file
-    text = path.read_text(encoding="utf-8")
+    # Without the padding prettier gives a table, which moves with its widest cell.
+    text = re.sub(r" +\|", " |", path.read_text(encoding="utf-8"))
     assert old in text, f"{file} no longer holds {old!r}: the test would prove nothing"
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
 
@@ -95,9 +96,9 @@ def test_the_worked_example_holds_and_is_not_empty(record: Path) -> None:
 @pytest.mark.parametrize(
     ("file", "old", "new", "said"),
     [
-        (SPEC, "| BR-02  |", "| trưởng nhóm nói |", "NP-01.03 names no source"),
-        (SPEC, "| BR-02  |", "| BR-09 |", "NP-01.03 cites BR-09, which does not exist"),
-        (SPEC, "| QD-01  |", "| docs/adr/9999-none.md |", "cites docs/adr/9999-none.md"),
+        (SPEC, "| BR-02 |", "| trưởng nhóm nói |", "NP-01.03 names no source"),
+        (SPEC, "| BR-02 |", "| BR-09 |", "NP-01.03 cites BR-09, which does not exist"),
+        (SPEC, "| QD-01 |", "| docs/adr/9999-none.md |", "cites docs/adr/9999-none.md"),
         (SPEC, "- CH-01 (", "- CH-07 (", "CH-07 is not in discovery.md"),
         (SPEC, "## Quyền", "## Phân quyền", "section missing: Quyền"),
         (SPEC, "id: NP-01", "id: NP-02", "carries the spec's id"),

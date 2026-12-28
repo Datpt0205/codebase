@@ -23,16 +23,16 @@ the files and never the maker's reasoning. The session that made a thing does
 not write its verdict: it saves the judge's report, word for word, under
 `reviews/`.
 
-| Step                       | Maker (skill)              | Judge (agent)                                         |
-| -------------------------- | -------------------------- | ----------------------------------------------------- |
-| 1 Discovery                | `ba-discovery`             | the person                                            |
-| 2-3 Requirements           | `ba-spec`                  | `po-reviewer`, then **gate A: the person**            |
-| 4 Screens                  | `ux-brief`                 | `tech-lead`, with the plan                            |
-| 5-6 Plan, tickets, cases   | `sa-plan`, `plan-tickets`, `qa-test-design` | `tech-lead`, then **gate B: the person** |
-| 7 Build                    | `dev-ticket`               | the plugin's `code-review`                            |
-| 8 Verify                   | none: a finding is a ticket | `spec-verifier`, `qa-reviewer`, `security-reviewer`  |
-| 9 Acceptance               | `uat-handover`             | **gate C: the customer**                              |
-| 10 Lessons                 | `sdlc-retro`               | the person                                            |
+| Step                     | Maker (skill)                               | Judge (agent)                                       |
+| ------------------------ | ------------------------------------------- | --------------------------------------------------- |
+| 1 Discovery              | `ba-discovery`                              | the person                                          |
+| 2-3 Requirements         | `ba-spec`                                   | `po-reviewer`, then **gate A: the person**          |
+| 4 Screens                | `ux-brief`                                  | `tech-lead`, with the plan                          |
+| 5-6 Plan, tickets, cases | `sa-plan`, `plan-tickets`, `qa-test-design` | `tech-lead`, then **gate B: the person**            |
+| 7 Build                  | `dev-ticket`                                | the plugin's `code-review`                          |
+| 8 Verify                 | none: a finding is a ticket                 | `spec-verifier`, `qa-reviewer`, `security-reviewer` |
+| 9 Acceptance             | `uat-handover`                              | **gate C: the customer**                            |
+| 10 Lessons               | `sdlc-retro`                                | the person                                          |
 
 ## The three gates belong to people
 
@@ -49,7 +49,7 @@ evidence or lower the status.
 ## Changing what exists
 
 - **Behaviour changes start in the spec**: `grep -rl "<file or page>"
-  docs/products`, edit the requirement, then the code, then its test case. A
+docs/products`, edit the requirement, then the code, then its test case. A
   changed requirement puts its spec back to `draft` and clears `approved_by`.
 - **A request that contradicts a `QD-` decision**: show the person the line and
   its date before writing code. The new decision says which one it replaces.

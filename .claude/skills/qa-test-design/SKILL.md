@@ -11,14 +11,14 @@ a case written from the code repeats the code's mistake.
 For each requirement ask which of these it can fail by, and write a row for
 each that applies:
 
-| Loại | Asks |
-| --- | --- |
-| đúng | the plain case, with the example from its `BR-` |
-| biên | at, just below and just above every number and date; empty; the most rows expected |
-| sai | missing, unreadable, duplicated, out of order, the outside system down, pressed twice |
-| quyền | the wrong role, refused by the server and not by a hidden button |
-| chéo công ty | another tenant's id answers as if it did not exist |
-| AI | instructions hidden in the input, no evidence, two readings possible, the model down |
+| Loại         | Asks                                                                                  |
+| ------------ | ------------------------------------------------------------------------------------- |
+| đúng         | the plain case, with the example from its `BR-`                                       |
+| biên         | at, just below and just above every number and date; empty; the most rows expected    |
+| sai          | missing, unreadable, duplicated, out of order, the outside system down, pressed twice |
+| quyền        | the wrong role, refused by the server and not by a hidden button                      |
+| chéo công ty | another tenant's id answers as if it did not exist                                    |
+| AI           | instructions hidden in the input, no evidence, two readings possible, the model down  |
 
 - **Kết quả mong đợi** is what a person or a query sees, with the value.
 - **Cách chạy** starts as `chưa`. Automate at the lowest level that can see the

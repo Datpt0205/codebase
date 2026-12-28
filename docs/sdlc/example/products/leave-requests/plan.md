@@ -11,26 +11,26 @@ approved_on: 2026-12-28
 
 ## Môi trường của khách
 
-| Câu hỏi                     | Trả lời                         | Nguồn     |
-| --------------------------- | ------------------------------- | --------- |
-| Dữ liệu được đi tới đâu     | chỉ trong máy chủ của công ty   | Nhân sự C |
-| Sổ nghỉ phép có API không   | có, đọc và ghi                  | Nhân sự C |
-| Ai duyệt kết nối, mất bao lâu | IT của công ty, khoảng một tuần | Nhân sự C |
-| Model đang có               | một model chạy tại chỗ          | Nhân sự C |
-| Giờ cao điểm                | 200 thư trong 10 phút           | Nhân sự C |
-| Ai vận hành, cấm gì         | IT của công ty; cấm gửi thư ra ngoài | Nhân sự C |
+| Câu hỏi                       | Trả lời                              | Nguồn     |
+| ----------------------------- | ------------------------------------ | --------- |
+| Dữ liệu được đi tới đâu       | chỉ trong máy chủ của công ty        | Nhân sự C |
+| Sổ nghỉ phép có API không     | có, đọc và ghi                       | Nhân sự C |
+| Ai duyệt kết nối, mất bao lâu | IT của công ty, khoảng một tuần      | Nhân sự C |
+| Model đang có                 | một model chạy tại chỗ               | Nhân sự C |
+| Giờ cao điểm                  | 200 thư trong 10 phút                | Nhân sự C |
+| Ai vận hành, cấm gì           | IT của công ty; cấm gửi thư ra ngoài | Nhân sự C |
 
 ## Các lựa chọn
 
-| Quyết định      | Phương án                           | Được gì                        | Mất gì                         | Bằng chứng                      |
-| --------------- | ----------------------------------- | ------------------------------ | ------------------------------ | ------------------------------- |
-| Cách ghi sổ     | API của sổ nghỉ phép                | nhanh, có mã lỗi rõ            | chờ cấp quyền                  | tài liệu API, xem 2026-12-22    |
-| Cách ghi sổ     | computer use trên màn hình sổ       | không cần cấp API              | chậm, hỏng khi màn hình đổi    | chưa chạy thử vì đã có API      |
+| Quyết định  | Phương án                     | Được gì             | Mất gì                      | Bằng chứng                   |
+| ----------- | ----------------------------- | ------------------- | --------------------------- | ---------------------------- |
+| Cách ghi sổ | API của sổ nghỉ phép          | nhanh, có mã lỗi rõ | chờ cấp quyền               | tài liệu API, xem 2026-12-22 |
+| Cách ghi sổ | computer use trên màn hình sổ | không cần cấp API   | chậm, hỏng khi màn hình đổi | chưa chạy thử vì đã có API   |
 
 ## Đã chọn
 
-| Quyết định  | Chọn | Vì sao                          | ADR |
-| ----------- | ---- | ------------------------------- | --- |
+| Quyết định  | Chọn | Vì sao                             | ADR                   |
+| ----------- | ---- | ---------------------------------- | --------------------- |
 | Cách ghi sổ | API  | khách đã mở, có mã chống ghi trùng | không cần, đổi lại dễ |
 
 ## Ghép vào codebase
@@ -43,10 +43,10 @@ Máy chủ (duyệt, từ chối) với sổ giả lập, và bước đọc th�
 
 ## Rủi ro
 
-| Rủi ro                              | Ảnh hưởng              | Cách giảm                                              | Ai theo dõi |
-| ----------------------------------- | ---------------------- | ------------------------------------------------------ | ----------- |
-| Model đọc chậm lúc 200 thư cùng tới | trễ quá 5 phút         | đo thời gian một thư, rồi tính số luồng trước ticket 03 | SA          |
-| Sổ đã ghi nhưng trả lời bị mất      | ghi hai lần khi thử lại | mã chống trùng lấy từ mã đơn                          | SA          |
+| Rủi ro                              | Ảnh hưởng               | Cách giảm                                               | Ai theo dõi |
+| ----------------------------------- | ----------------------- | ------------------------------------------------------- | ----------- |
+| Model đọc chậm lúc 200 thư cùng tới | trễ quá 5 phút          | đo thời gian một thư, rồi tính số luồng trước ticket 03 | SA          |
+| Sổ đã ghi nhưng trả lời bị mất      | ghi hai lần khi thử lại | mã chống trùng lấy từ mã đơn                            | SA          |
 
 ## Thứ tự làm
 

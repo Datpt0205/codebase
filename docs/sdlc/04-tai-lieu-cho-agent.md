@@ -4,40 +4,40 @@ Agent làm tốt hay dở phụ thuộc nhiều vào thứ nó được đọc. 
 
 ## Năm loại tài liệu
 
-| Loại | Giống như | Khi nào agent đọc | Nằm ở |
-| --- | --- | --- | --- |
-| Hiến pháp | Nội quy công ty | Mọi phiên làm việc | `CLAUDE.md` |
-| Rule | Quy định của phòng | Mọi phiên, hoặc khi đụng vào phần liên quan | `.claude/rules/` |
-| Skill | Sổ tay nghề của một vai | Khi làm đúng việc đó | `.claude/skills/` |
-| Agent | Một đồng nghiệp được mời vào soi | Khi được gọi | `.claude/agents/` |
-| Hồ sơ dự án | Hồ sơ của một khách | Khi làm dự án đó | `docs/products/<tên>/` |
+| Loại        | Giống như                        | Khi nào agent đọc                           | Nằm ở                  |
+| ----------- | -------------------------------- | ------------------------------------------- | ---------------------- |
+| Hiến pháp   | Nội quy công ty                  | Mọi phiên làm việc                          | `CLAUDE.md`            |
+| Rule        | Quy định của phòng               | Mọi phiên, hoặc khi đụng vào phần liên quan | `.claude/rules/`       |
+| Skill       | Sổ tay nghề của một vai          | Khi làm đúng việc đó                        | `.claude/skills/`      |
+| Agent       | Một đồng nghiệp được mời vào soi | Khi được gọi                                | `.claude/agents/`      |
+| Hồ sơ dự án | Hồ sơ của một khách              | Khi làm dự án đó                            | `docs/products/<tên>/` |
 
 Ngoài ra có **từ điển thuật ngữ** (`CONTEXT.md`) để mọi agent gọi một thứ bằng một tên, và **ADR**, là sổ ghi các quyết định kỹ thuật kèm lý do.
 
 ## Mỗi vai có một skill hoặc một agent
 
-| Vai | Tên | Làm ra hay soi |
-| --- | --- | --- |
-| Người điều phối | `/sdlc` | cho biết đang ở đâu, gọi vai kế tiếp |
-| BA | `ba-discovery`, `ba-spec` | làm |
-| PO | `po-reviewer` | soi |
-| UX/UI | `ux-brief`, `product-design-engineering` | làm |
-| SA | `sa-plan` | làm |
-| Tech lead | `plan-tickets` để làm, `tech-lead` để soi | cả hai, là hai agent khác nhau |
-| Dev | `dev-ticket` | làm |
-| Tester | `qa-test-design`, `quality-engineering` để làm, `qa-reviewer` để soi | cả hai |
-| Đối chiếu code với spec | `spec-verifier` | soi |
-| Bảo mật | `security-owasp`, `security-reviewer` | soi |
-| Triển khai | `uat-handover` | làm |
-| Rút bài học | `sdlc-retro` | làm |
+| Vai                     | Tên                                                                  | Làm ra hay soi                       |
+| ----------------------- | -------------------------------------------------------------------- | ------------------------------------ |
+| Người điều phối         | `/sdlc`                                                              | cho biết đang ở đâu, gọi vai kế tiếp |
+| BA                      | `ba-discovery`, `ba-spec`                                            | làm                                  |
+| PO                      | `po-reviewer`                                                        | soi                                  |
+| UX/UI                   | `ux-brief`, `product-design-engineering`                             | làm                                  |
+| SA                      | `sa-plan`                                                            | làm                                  |
+| Tech lead               | `plan-tickets` để làm, `tech-lead` để soi                            | cả hai, là hai agent khác nhau       |
+| Dev                     | `dev-ticket`                                                         | làm                                  |
+| Tester                  | `qa-test-design`, `quality-engineering` để làm, `qa-reviewer` để soi | cả hai                               |
+| Đối chiếu code với spec | `spec-verifier`                                                      | soi                                  |
+| Bảo mật                 | `security-owasp`, `security-reviewer`                                | soi                                  |
+| Triển khai              | `uat-handover`                                                       | làm                                  |
+| Rút bài học             | `sdlc-retro`                                                         | làm                                  |
 
 ## Dùng công cụ có sẵn nào
 
-| Bộ công cụ | Mạnh ở | Dùng thế nào |
-| --- | --- | --- |
-| Skill của Matt Pocock | Phỏng vấn, từ điển thuật ngữ, làm bản nháp, viết test trước, review code. Nhỏ, dễ ghép | **Cài và dùng làm nền** |
-| Spec Kit (GitHub) | Trình tự spec, phương án, việc nhỏ, rồi đối chiếu lại | Học cách làm, không cài |
-| BMAD | Chia vai rõ như một đội thật | Học cách chia vai, không cài |
+| Bộ công cụ            | Mạnh ở                                                                                 | Dùng thế nào                 |
+| --------------------- | -------------------------------------------------------------------------------------- | ---------------------------- |
+| Skill của Matt Pocock | Phỏng vấn, từ điển thuật ngữ, làm bản nháp, viết test trước, review code. Nhỏ, dễ ghép | **Cài và dùng làm nền**      |
+| Spec Kit (GitHub)     | Trình tự spec, phương án, việc nhỏ, rồi đối chiếu lại                                  | Học cách làm, không cài      |
+| BMAD                  | Chia vai rõ như một đội thật                                                           | Học cách chia vai, không cài |
 
 Không cài cả ba vì mỗi bộ có chỗ lưu spec và ticket riêng. Có ba nơi ghi cùng một điều thì sớm muộn chúng nói khác nhau, và agent không biết tin nơi nào.
 
@@ -69,15 +69,15 @@ Và mỗi dự án nên bỏ bớt một luật không còn cần. Luật chỉ 
 
 ## Bộ tài liệu của một dự án
 
-| File | Nội dung |
-| --- | --- |
-| `discovery.md` | khảo sát: quy trình, quy tắc, câu hỏi |
-| `srs.md` và `specs/` | yêu cầu |
-| `ux.md` | màn hình |
-| `plan.md` | phương án kỹ thuật |
-| `test-cases.md` | test case |
-| `uat.md` | nghiệm thu |
-| `reviews/` | biên bản các agent soi |
-| `lessons.md` | bài học |
+| File                 | Nội dung                              |
+| -------------------- | ------------------------------------- |
+| `discovery.md`       | khảo sát: quy trình, quy tắc, câu hỏi |
+| `srs.md` và `specs/` | yêu cầu                               |
+| `ux.md`              | màn hình                              |
+| `plan.md`            | phương án kỹ thuật                    |
+| `test-cases.md`      | test case                             |
+| `uat.md`             | nghiệm thu                            |
+| `reviews/`           | biên bản các agent soi                |
+| `lessons.md`         | bài học                               |
 
 Trong repo có một bộ mẫu để trống và một ví dụ đã điền, về đơn xin nghỉ phép.

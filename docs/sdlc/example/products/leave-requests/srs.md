@@ -16,16 +16,16 @@ Trưởng nhóm duyệt đơn của người trong nhóm mình. Nhân sự gửi
 
 ## Danh sách chức năng
 
-| Mã    | Chức năng             | Ai dùng               | Đợt |
-| ----- | --------------------- | --------------------- | --- |
-| NP-01 | Nhận và duyệt đơn     | Trưởng nhóm, Nhân sự  | 1   |
+| Mã    | Chức năng         | Ai dùng              | Đợt |
+| ----- | ----------------- | -------------------- | --- |
+| NP-01 | Nhận và duyệt đơn | Trưởng nhóm, Nhân sự | 1   |
 
 ## Yêu cầu chung
 
-| Mã     | Yêu cầu                                                 | Cách đo                          |
-| ------ | ------------------------------------------------------- | -------------------------------- |
-| NFR-01 | Đơn hiện trên màn hình trong 5 phút sau khi thư tới, kể cả lúc 200 thư tới trong 10 phút | giờ thư tới so với giờ hiện đơn |
-| NFR-02 | Nội dung thư không rời máy chủ của công ty | danh sách địa chỉ mà hệ thống gọi ra ngoài |
+| Mã     | Yêu cầu                                                                                  | Cách đo                                    |
+| ------ | ---------------------------------------------------------------------------------------- | ------------------------------------------ |
+| NFR-01 | Đơn hiện trên màn hình trong 5 phút sau khi thư tới, kể cả lúc 200 thư tới trong 10 phút | giờ thư tới so với giờ hiện đơn            |
+| NFR-02 | Nội dung thư không rời máy chủ của công ty                                               | danh sách địa chỉ mà hệ thống gọi ra ngoài |
 
 ## Hệ thống bên ngoài
 
