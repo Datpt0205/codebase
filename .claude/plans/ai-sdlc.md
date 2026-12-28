@@ -49,6 +49,6 @@ and research steps, a real product, a real customer.
 - 2026-12-28: the shared code caught up with the first product: runtime,
   platform, knowledge, memory, API, worker, the web shell and `@dw/ui`, one
   migration (`9e00ce76c127`, applied, rolled back and applied again on an empty
-  PostgreSQL and compared with the product's schema: no difference). Customer
-  words, screens and tests were cut. Not run on this tree when it was merged:
-  the integration suites, the container builds and the browser walks.
+  PostgreSQL). Customer
+  words, screens and tests were cut. CI built the containers, signed a
+  demo user in and ran the integration suites; the browser walks were not run.
