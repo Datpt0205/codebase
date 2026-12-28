@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiClient } from "@dw/api-client";
 import { IdempotencyKeys } from "../idempotency";
 
-describe("IdempotencyKeys (ui-quality §3)", () => {
+describe("IdempotencyKeys (ui-quality.md section 3)", () => {
   it("gives a retry of the same payload the same key", () => {
     const keys = new IdempotencyKeys();
     const first = keys.keyFor("grant", { email: "lan@x.vn", role: "member" });

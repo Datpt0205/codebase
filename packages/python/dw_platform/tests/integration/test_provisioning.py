@@ -1,7 +1,7 @@
 """Integration: platform provisioning as dw_provisioner (ADR-002).
 
 Two properties matter here. The happy path: an operator creates a tenant and it
-shows up with its plan. And the security invariant of ADR-001 §3 / ADR-002 D4:
+shows up with its plan. And the security invariant of ADR-001 section 3 / ADR-002 D4:
 the provisioning role can write the platform tables but **cannot read any
 business schema** — proven by a SELECT on sales_crm.accounts being refused.
 
@@ -451,7 +451,7 @@ async def test_finalize_after_the_worker_reports_completed_offboards_the_tenant(
 
 
 async def test_provisioner_cannot_read_business_data(provisioner_engine: AsyncEngine) -> None:
-    """ADR-001 §3 / ADR-002 D4: no grant on any business schema, so the read is
+    """ADR-001 section 3 / ADR-002 D4: no grant on any business schema, so the read is
     refused at the database — even though the role has BYPASSRLS."""
     async with provisioner_engine.connect() as conn:
         with pytest.raises(ProgrammingError):
@@ -552,42 +552,6 @@ async def test_an_operator_removes_an_org_admin_but_never_the_last(
         await service.remove_org_admin(operator, tenant_id=created.tenant_id, user_id=b)
         assert await _roles_of(admin, created.tenant_id, b) == []
         assert await _removals(admin, b) == 1
-    finally:
-        await admin.dispose()
-
-
-async def test_a_sales_role_holder_is_refused_org_admin_as_a_conflict_not_a_500(
-    provisioner_engine: AsyncEngine, db_urls: DatabaseUrls
-) -> None:
-    # UAT 2026-12-09: grant_role let the separation-of-duties trigger's refusal
-    # through as a raw IntegrityError, so the platform page read a 500.
-    service = _service(provisioner_engine)
-    tag = uuid.uuid4().hex[:8]
-    created = await service.create_tenant(_ctx(), slug=f"sd-{tag}", name="SD", plan_id="basic")
-    admin = create_async_engine(_admin_dw_url(db_urls), poolclass=NullPool)
-    try:
-        email = f"head-{tag}@x.vn"
-        user = await _signed_in(admin, email)
-        async with admin.begin() as conn:
-            await conn.execute(
-                sa.text(
-                    "INSERT INTO platform.memberships"
-                    " (id, tenant_id, workspace_id, user_id, role_keys, department)"
-                    " VALUES (:id, :t, :w, :u, '[\"sales_head\"]', 'general')"
-                ),
-                {
-                    "id": uuid.uuid4(),
-                    "t": created.tenant_id,
-                    "w": created.workspace_id,
-                    "u": user,
-                },
-            )
-
-        with pytest.raises(ConflictError) as refused:
-            await service.assign_org_admin(_ctx(), tenant_id=created.tenant_id, email=email)
-        assert refused.value.details["rule"] == "sod_sales_price_vs_member_admin"
-        assert refused.value.message.startswith("Không giao được quyền quản trị viên công ty")
-        assert await _roles_of(admin, created.tenant_id, user) == [["sales_head"]]
     finally:
         await admin.dispose()
 

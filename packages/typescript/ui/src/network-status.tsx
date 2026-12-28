@@ -5,7 +5,7 @@ import { Alert } from "antd";
 
 /**
  * Whether the browser has a network, detected once for every screen
- * (ui-quality §4): the shell draws the banner from it, and a screen reads the
+ * (ui-quality.md section 4): the shell draws the banner from it, and a screen reads the
  * same hook to disable its mutations. `navigator.onLine` is the browser's own
  * answer and its `online`/`offline` events the only signal; a request that
  * fails while it still says online is the region's offline state instead

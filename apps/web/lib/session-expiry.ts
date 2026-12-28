@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * When the sign-in ends, and what the shell says about it (ui-quality §4,
+ * When the sign-in ends, and what the shell says about it (ui-quality.md section 4,
  * WCAG 2.2.1): a warning a few minutes ahead with a way to stay signed in,
  * and, once it has ended, a banner with the way back that the person presses
  * when they are ready. Nothing here navigates on its own, because a page

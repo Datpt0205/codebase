@@ -31,7 +31,7 @@ import { useIsPhone } from "../lib/use-is-phone";
  * title, the assignee and the deadline. Lifted from
  * one context's own list parts when a second context's "Việc cần làm"
  * needed them: one copy, so every context's lists read alike
- * (ui-quality §1, CLAUDE.md "never copied").
+ * (ui-quality.md section 1, CLAUDE.md "never copied").
  */
 
 // ------------------------------------------------------------ Cần xử lý --

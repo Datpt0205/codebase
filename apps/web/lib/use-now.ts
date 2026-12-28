@@ -6,7 +6,7 @@ import { serverNow } from "./server-clock";
 /**
  * The time a relative label ("còn 2 ngày 4 giờ") is computed against, ticking
  * every `intervalMs` so a page left open overnight keeps counting and changes
- * state when a deadline passes (ui-quality §8).
+ * state when a deadline passes (ui-quality.md section 8).
  *
  * It is the server's clock (`lib/server-clock.ts`, read off the API's
  * responses), so a device whose clock is wrong still shows the right "còn".

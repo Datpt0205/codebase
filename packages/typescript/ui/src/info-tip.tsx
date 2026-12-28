@@ -16,7 +16,7 @@ export interface InfoTipProps {
  * something works opens when asked). A "?" button opens a popover on click,
  * tap and keyboard; a tooltip would open on hover alone, which touch lacks.
  * Never for a fact a decision needs, nor a disabled control's reason
- * (ui-quality §2, §5): those stay on the page.
+ * (ui-quality.md, sections 2 and 5): those stay on the page.
  */
 export function InfoTip({ label = "Giải thích", children }: InfoTipProps) {
   return (

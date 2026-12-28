@@ -23,7 +23,7 @@ export interface ApprovalHost {
   /**
    * What the approval is about, drawn by the context under the payload on
    * `/approvals` and `/approvals/<id>`, for a type decided there: the
-   * decision binds to what was seen (ui-quality §10). Null for a type the
+   * decision binds to what was seen (ui-quality.md section 10). Null for a type the
    * context draws nothing more for. It reads through the context's own
    * routes, which answer only whoever may read it.
    */

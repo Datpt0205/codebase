@@ -120,7 +120,7 @@ export function errorCode(error: unknown): string | null {
  * A failure, as the shared `RegionState` reads it (`stateForError` in
  * `@dw/ui` owns which code draws which state): the server's code and sentence
  * (never `"<code>: …"`), or `"offline"` when the request never reached the
- * server (ui-quality §4) — the browser says it is offline, or `fetch`
+ * server (ui-quality.md section 4) — the browser says it is offline, or `fetch`
  * rejected with its network TypeError ("Failed to fetch", Firefox's
  * "NetworkError…", Safari's "Load failed").
  */

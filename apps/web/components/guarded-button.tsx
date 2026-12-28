@@ -6,7 +6,7 @@ import { InfoCircleOutlined } from "@ant-design/icons";
 import { OFFLINE_REASON, useOnline } from "@dw/ui";
 
 /**
- * A button that may be refused, saying why in words (ui-quality §5) without
+ * A button that may be refused, saying why in words (ui-quality.md section 5) without
  * moving what stands beside it (the sentence written under
  * the button pushed its neighbours out of line at every width). The mark in
  * the button says there is a reason; the reason opens over the page on

@@ -1,6 +1,6 @@
 /**
  * The one place a list's text search and text sort are decided
- * (ui-quality §8): "ha noi" finds "Hà Nội" and "d" finds "đ", and a sort by a
+ * (ui-quality.md section 8): "ha noi" finds "Hà Nội" and "d" finds "đ", and a sort by a
  * Vietnamese name puts "Đ" after "D", never after "Z".
  */
 

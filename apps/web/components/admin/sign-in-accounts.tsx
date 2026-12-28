@@ -38,7 +38,7 @@ import {
  * directory for (`member_accounts.py`): "Thêm người" makes the person, their
  * role and their account at once; each row resets the password or locks the
  * sign-in. The server decides every refusal; this only draws them, disabled
- * with the reason in words (ui-quality §5).
+ * with the reason in words (ui-quality.md section 5).
  *
  * A temporary password is shown once, in a dialog that a click outside does
  * not close, and is never put in a toast, the URL or the console.

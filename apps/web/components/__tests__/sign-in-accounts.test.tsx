@@ -147,7 +147,7 @@ describe("sign-in accounts on the members screen", () => {
         isDisabled(screen.getByRole("button", { name: /Thêm người/ })),
       ).toBe(true),
     );
-    // The reason is visible text, not only a tooltip (ui-quality §5).
+    // The reason is visible text, not only a tooltip (ui-quality.md section 5).
     expect(
       (
         await screen.findAllByText(

@@ -21,7 +21,7 @@ import { serverStyles } from "./server-styles";
  * breakpoints (CLAUDE.md "Web UI"); `globals.css` only points Tailwind at it.
  * These tests make the two disagree loudly: a mapped name that resolves to
  * nothing, a colour defined a second time, a breakpoint 32px off, a contrast
- * pair the UI rules name (`.claude/rules/ui-quality.md` §12) that fails.
+ * pair the UI rules name (`.claude/rules/ui-quality.md` section 12) that fails.
  */
 
 const globals = postcss.parse(readFileSync(GLOBALS, "utf8"));
@@ -110,7 +110,7 @@ function over(colour: string, back: string): string {
   return `#${hex}`;
 }
 
-describe("theme contrast (ui-quality §12)", () => {
+describe("theme contrast (ui-quality.md section 12)", () => {
   const text: ColourToken[] = [
     "colorText",
     "colorTextSecondary",
@@ -255,8 +255,8 @@ describe("the chat's tokens (component.chat, Ant Design X kept)", () => {
   });
 });
 
-describe("status tags and the navbar, as rendered (ui-quality §12)", () => {
-  // A tag's text on its own tint is the trap §12 names: measured on both
+describe("status tags and the navbar, as rendered (ui-quality.md section 12)", () => {
+  // A tag's text on its own tint is the trap section 12 names: measured on both
   // surfaces, a translucent tint composited onto each first.
   const tones = Object.entries(STATUS_TONES).flatMap(([tone, { bg, fg }]) =>
     SURFACES.map((surface) => [tone, surface, bg, fg] as const),

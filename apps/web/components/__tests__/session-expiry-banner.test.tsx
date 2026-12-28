@@ -76,7 +76,7 @@ describe("sessionPhase", () => {
   });
 });
 
-describe("the session expiry banner (ui-quality §4, WCAG 2.2.1)", () => {
+describe("the session expiry banner (ui-quality.md section 4, WCAG 2.2.1)", () => {
   it("says nothing while the end is far off", () => {
     sessionExpiresAt = Date.now() + 60 * MINUTE;
     page();

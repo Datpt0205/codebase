@@ -1,7 +1,7 @@
-"""Knowledge gateway: THE ONLY place tenant/ACL filters are injected (§13.2).
+"""Knowledge gateway: THE ONLY place tenant/ACL filters are injected (section 13.2).
 
 Ingestion: artifact → object storage → chunks (PG) → vectors (Qdrant payload
-per §13.3). Retrieval: AccessContext → TrustedSearchFilter → filtered vector
+per section 13.3). Retrieval: AccessContext → TrustedSearchFilter → filtered vector
 search → evidence pack with provenance.
 """
 

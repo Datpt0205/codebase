@@ -39,7 +39,7 @@ afterEach(() => {
 
 const BANNER = /^Mất kết nối mạng\. Các thao tác thay đổi dữ liệu tạm khóa/;
 
-describe("the shell's offline banner (ui-quality §4)", () => {
+describe("the shell's offline banner (ui-quality.md section 4)", () => {
   it("shows while the browser has no network, as a status, and goes when it is back", () => {
     render(
       <UiProvider>

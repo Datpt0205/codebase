@@ -80,7 +80,7 @@ class AccessContextFactoryPort(Protocol):
 class AuthorizationPort(Protocol):
     """Decides whether a principal may perform an action on a resource.
 
-    Distinct from entitlement (plan capability) checks by design (§15.1).
+    Distinct from entitlement (plan capability) checks by design (section 15.1).
     """
 
     async def require(

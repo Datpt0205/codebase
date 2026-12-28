@@ -2,7 +2,7 @@
  * The server's clock, as the API's responses tell it (their `Date` header,
  * which the API exposes to the browser for this). A relative label ("còn 2
  * ngày 4 giờ") is counted against it, not against this device, whose clock
- * may be minutes or hours off (ui-quality §8): the deadline is the server's,
+ * may be minutes or hours off (ui-quality.md section 8): the deadline is the server's,
  * so the "now" it is compared with is too.
  *
  * Only the offset is kept, so the time still moves between responses. Until

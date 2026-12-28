@@ -45,7 +45,7 @@ pytestmark = pytest.mark.integration
 
 TEST_DB = os.environ.get("DW_TEST_REACHABILITY_DB", "dw_test_reachability")
 # A context's prefix may hold a digit (`buying2`): a shape without one
-# never saw NVL's scopes at all (failure-modes.md #0, found 2026-12-11).
+# never saw such a context's scopes at all (failure-modes.md #0, found 2026-12-11).
 _SCOPE_SHAPE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$")
 
 

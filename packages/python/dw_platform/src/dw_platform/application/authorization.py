@@ -1,6 +1,6 @@
 """Scope-based authorization service (implements ``AuthorizationPort``).
 
-Authorization is deliberately separate from entitlement (§15.1): this answers
+Authorization is deliberately separate from entitlement (section 15.1): this answers
 "may this principal do this action", never "does the plan include it".
 """
 

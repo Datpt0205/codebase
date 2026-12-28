@@ -168,8 +168,8 @@ class WorkerSettings(BaseSettings):
         default="", validation_alias=AliasChoices("DW_WORKER_OPENAI_API_KEY", "OPENAI_API_KEY")
     )
     # The model server the deployment runs itself (provider ``onprem``), read
-    # under the same names the API reads it, so the worker's mailbox lane and "DW xử
-    # lý" read a description on the same model.
+    # under the same names the API reads it, so the worker's mailbox lane and the
+    # run a person asked for read a description on the same model.
     onprem_model_base_url: str = Field(
         default="",
         validation_alias=AliasChoices(

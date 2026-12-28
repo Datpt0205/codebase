@@ -21,7 +21,6 @@ from pg_harness import DatabaseUrls
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from dw_platform.adapters.persistence.admin_console_repo import SqlAdminConsoleRepository
 from dw_platform.adapters.persistence.membership_lookup import SqlMembershipLookup
 from dw_platform.adapters.persistence.scope_holders import SqlScopeHolders
 
@@ -32,8 +31,8 @@ pytestmark = pytest.mark.integration
 class World:
     tenant: uuid.UUID
     workspace: uuid.UUID
-    pic: uuid.UUID  # sales_pic only: no "Nhân viên" granted beside it
-    viewer: uuid.UUID  # sales_viewer only
+    pic: uuid.UUID  # manager only: no "Nhân viên" granted beside it
+    viewer: uuid.UUID  # executive only
     hidden: uuid.UUID  # approver only, a role the picker no longer offers
     set_only: uuid.UUID  # no role, one permission set
     nobody: uuid.UUID  # a membership holding nothing
@@ -84,10 +83,10 @@ async def world(migrator: AsyncEngine) -> World:
             {"id": w.workspace, "t": w.tenant},
         )
         for user, roles, sets in (
-            (w.pic, '["sales_pic"]', "[]"),
-            (w.viewer, '["sales_viewer"]', "[]"),
+            (w.pic, '["manager"]', "[]"),
+            (w.viewer, '["executive"]', "[]"),
             (w.hidden, '["approver"]', "[]"),
-            (w.set_only, "[]", '["sales_rules_editor"]'),
+            (w.set_only, "[]", '["approver_boost"]'),
             (w.nobody, "[]", "[]"),
         ):
             await conn.execute(
@@ -134,9 +133,9 @@ async def test_a_pic_holding_only_their_dw_role_holds_what_member_gives_and_noth
     member = roles["member"]
     assert "approvals.read" in member  # what opens /approvals
 
-    assert await _scopes(app, world, world.pic) == roles["sales_pic"] | member
+    assert await _scopes(app, world, world.pic) == roles["manager"] | member
     viewer = await _scopes(app, world, world.viewer)
-    assert viewer == roles["sales_viewer"] | member
+    assert viewer == roles["executive"] | member
     # Member decides nothing: a viewer reads the approvals, never decides one.
     assert viewer is not None
     assert "approvals.read" in viewer
@@ -146,7 +145,7 @@ async def test_a_pic_holding_only_their_dw_role_holds_what_member_gives_and_noth
 async def test_no_role_implies_nothing(app: AsyncEngine, world: World) -> None:
     sets = await _catalogue(app, "permission_sets")
     assert await _scopes(app, world, world.nobody) == frozenset()
-    assert await _scopes(app, world, world.set_only) == sets["sales_rules_editor"]
+    assert await _scopes(app, world, world.set_only) == sets["approver_boost"]
 
 
 async def test_a_role_the_picker_hides_still_resolves(app: AsyncEngine, world: World) -> None:
@@ -166,34 +165,6 @@ async def test_who_holds_a_scope_agrees_with_the_access_context(
         ), person
 
 
-async def test_the_picker_offers_no_hidden_role(app: AsyncEngine) -> None:
-    listed = await SqlAdminConsoleRepository(
-        async_sessionmaker(app, expire_on_commit=False)
-    ).list_roles()
-    hidden = {
-        "member",
-        "approver",
-        "manager",
-        "director",
-        "executive",
-        "sales_dw1",
-        "purchasing_dw2",
-        # The deleted `dw_purchasing` context's, unassignable since 273e53e813f1.
-        "purchasing_buyer",
-        "purchasing_viewer",
-        "purchasing_head",
-        "purchasing_requester",
-        # The lanes' service accounts, which no person is offered (their migrations).
-        "fsodw2nvl_lane",
-        "fsodw2ccdc_lane",
-    }
-    # Still listed, so a member holding one reads by its name; not offered.
-    assert hidden <= {r.key for r in listed}
-    assert {r.key for r in listed if not r.assignable} == hidden
-    offered = {r.key for r in listed if r.assignable}
-    assert {"sales_pic", "sales_head", "sales_viewer", "purchasing_pic", "org_admin"} <= offered
-
-
 async def test_no_separation_of_duty_rule_names_a_scope_member_gives(app: AsyncEngine) -> None:
     """The database's separation-of-duty functions resolve scopes from the
     keys a membership names and do not imply `member`: a rule on a
@@ -206,5 +177,5 @@ async def test_no_separation_of_duty_rule_names_a_scope_member_gives(app: AsyncE
                 sa.text("SELECT key, left_scopes, right_scopes FROM platform.sod_rules")
             )
         ).all()
-    assert rules
+    # The platform ships no rule: this reads those a context's migration adds.
     assert [r.key for r in rules if (set(r.left_scopes) | set(r.right_scopes)) & member] == []

@@ -1,4 +1,4 @@
-"""Approval aggregate: human decisions gating critical side effects (§11.3).
+"""Approval aggregate: human decisions gating critical side effects (section 11.3).
 
 Invariant: a request is decided exactly once; decisions are immutable facts.
 """

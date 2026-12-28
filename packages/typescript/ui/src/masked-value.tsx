@@ -16,7 +16,7 @@ export interface MaskedValueProps {
 
 /**
  * A value the viewer may not see, drawn as locked rather than blank
- * (ui-quality §6): the lock and "Đã ẩn", never "0" and never "—", which read as
+ * (ui-quality.md section 6): the lock and "Đã ẩn", never "0" and never "—", which read as
  * "there is no price". The API has already left the value out; this only says
  * so. One component for prices, restricted data and support-grant exclusions.
  *

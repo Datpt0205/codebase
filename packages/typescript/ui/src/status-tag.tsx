@@ -20,7 +20,7 @@ export interface StatusTagProps {
  * the text drawn on it, and an icon, all read from the theme's
  * `STATUS_TONES`. A context keeps its own table from code to tone and words;
  * the look is decided here once, so the same state looks the same on every
- * screen (ui-quality §1) and every tone's text passes on its tint (§12).
+ * screen (ui-quality.md section 1) and every tone's text passes on its tint (section 12).
  */
 export function StatusTag({ tone, icon, mono, tip, children }: StatusTagProps) {
   const { bg, fg, border } = STATUS_TONES[tone];

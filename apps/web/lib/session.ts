@@ -195,7 +195,7 @@ export function clientOptions(baseUrl: string): ApiClientOptions {
       // 401 = the session is no longer authenticated (token died mid-use).
       // The shell's banner says so and offers to sign in again, instead of
       // leaving the user staring at a failed action; it does not navigate on
-      // its own, which would throw away what was typed (ui-quality §4).
+      // its own, which would throw away what was typed (ui-quality.md section 4).
       // (403 = permission, handled per-call.) Only for a request that carried
       // a token: one sent without any (the login screen's own calls) also
       // answers 401 since the API split 401 from 403.

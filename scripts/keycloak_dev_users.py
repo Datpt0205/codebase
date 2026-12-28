@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+import time
 
 import httpx
 import sqlalchemy as sa
@@ -57,6 +58,32 @@ def _names(display_name: str) -> dict[str, str]:
     return {"firstName": given, "lastName": " ".join(family) or given}
 
 
+def _admin_token(client: httpx.Client, *, wait_seconds: float = 180) -> str:
+    """The admin's token, once Keycloak answers: right after `infra-up` it
+    refuses the connection, then says 503 while it imports the realm."""
+    form = {
+        "grant_type": "password",
+        "client_id": "admin-cli",
+        "username": _env("KEYCLOAK_ADMIN"),
+        "password": _env("KEYCLOAK_ADMIN_PASSWORD"),
+    }
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        starting = False
+        try:
+            answer = client.post("/realms/master/protocol/openid-connect/token", data=form)
+            starting = answer.status_code == 503
+        except httpx.TransportError:
+            if time.monotonic() >= deadline:
+                raise
+            starting = True
+        if not starting or time.monotonic() >= deadline:
+            break
+        time.sleep(3)
+    answer.raise_for_status()
+    return str(answer.json()["access_token"])
+
+
 def main() -> None:
     if os.environ.get("DW_API_PROFILE", "local") != "local":
         sys.exit("refusing: dev accounts with a shared password are for the local profile only")
@@ -68,17 +95,8 @@ def main() -> None:
         sys.exit("no seeded users; seed the dev database first")
 
     with httpx.Client(base_url=base, timeout=30) as client:
-        token = client.post(
-            "/realms/master/protocol/openid-connect/token",
-            data={
-                "grant_type": "password",
-                "client_id": "admin-cli",
-                "username": _env("KEYCLOAK_ADMIN"),
-                "password": _env("KEYCLOAK_ADMIN_PASSWORD"),
-            },
-        )
-        token.raise_for_status()
-        client.headers["Authorization"] = f"Bearer {token.json()['access_token']}"
+        token = _admin_token(client)
+        client.headers["Authorization"] = f"Bearer {token}"
         admin = f"/admin/realms/{realm}/users"
 
         for email, display_name in users:

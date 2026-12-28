@@ -10,7 +10,7 @@ Correctness rests on two things: the TTL is short (seconds), and a membership
 change invalidates the workspace's cached lookups at the mutation site via
 ``membership_cache_pattern`` — so a grant, revoke or role change takes effect at
 once, and the TTL only bounds anything an invalidation missed. Caching is a copy
-with a short life, not a second source of truth (CLAUDE.md §5).
+with a short life, not a second source of truth (CLAUDE.md section 5).
 """
 
 from __future__ import annotations

@@ -11,7 +11,7 @@ vi.mock("../auth/keycloak", () => ({ getKeycloak: () => ({ updateToken }) }));
  * - but only for a request that carried a token, i.e. a session that died. A
  * request sent without one (the login screen's own calls) answering 401 is
  * not a session ending. It never navigates by itself: a page that leaves on
- * its own takes what was being typed with it (ui-quality §4).
+ * its own takes what was being typed with it (ui-quality.md section 4).
  */
 
 let assigned: string[] = [];

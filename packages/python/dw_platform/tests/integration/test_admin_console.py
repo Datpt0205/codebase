@@ -259,12 +259,12 @@ async def test_roles_read_lists_the_catalog(app_engine: AsyncEngine) -> None:
 
 
 async def test_only_admins_and_heads_write_the_company_knowledge(app_engine: AsyncEngine) -> None:
-    """ "tri thức thì nên để admin và các trưởng bộ phận push".
+    """Knowledge is the company's: "tri thức thì nên để admin và các trưởng bộ phận push".
     `member` is implied by every role, so a `knowledge.write` left on it would
     hand every case owner the upload (migrations c507e60f10d8, 2b5a9c3d77fa)."""
     roles = await _service(app_engine).list_roles(_admin())
     writers = {role.key for role in roles if "knowledge.write" in role.scopes}
-    assert writers == {"org_admin", "sales_head", "purchasing_head"}
+    assert writers == {"org_admin"}
 
 
 async def test_tenant_settings_get_and_update(app_engine: AsyncEngine) -> None:

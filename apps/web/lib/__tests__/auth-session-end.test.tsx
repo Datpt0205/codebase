@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * The Keycloak side of the session end (ui-quality §4): a refresh that fails
+ * The Keycloak side of the session end (ui-quality.md section 4): a refresh that fails
  * marks the session ended and does NOT send the browser to sign in, which
  * would throw away what was being typed; asking for more time reports whether
  * the end moved. keycloak-js is replaced by a fake with the same surface the

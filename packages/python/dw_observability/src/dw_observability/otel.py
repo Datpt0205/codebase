@@ -53,7 +53,7 @@ def build_telemetry(
     """Turn Langfuse/OTLP settings into a ``TelemetryPort`` — one builder every app
     shares, so tracing is wired the same way in api, chat and worker.
 
-    Langfuse is just an OTLP endpoint (§21.4) for TRACES. With no endpoint
+    Langfuse is just an OTLP endpoint (section 21.4) for TRACES. With no endpoint
     (neither Langfuse nor a plain collector), spans are a no-op — OTel's own
     default tracer, not ``NullTelemetry``: this always returns a real
     ``OtelTelemetry`` now, because metrics are wired regardless of whether

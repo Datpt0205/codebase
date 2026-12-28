@@ -432,12 +432,12 @@ async def test_the_person_whose_run_proposed_it_cannot_approve_it(
     await _still_pending(lane, tenancy, approval_id)
 
 
-# What a Sales decider holds besides `member` (`ac31ff0f2087` gave each of them
-# `approvals.decide`): a role of a context, not one of the platform's deciders.
-SALES_PIC = frozenset({"approvals.decide", "sales.case.read", "sales.order.cross_check"})
+# What a context's own decider holds besides `member`: not one of the
+# platform's deciders.
+CONTEXT_ROLE = frozenset({"approvals.decide", "sales.case.read", "sales.order.cross_check"})
 
 
-async def test_a_sales_role_with_approvals_decide_cannot_decide_it(
+async def test_a_contexts_role_with_approvals_decide_cannot_decide_it(
     lane: Lane, tenancy: Tenancy
 ) -> None:
     """Not found, not refused: a stamped request its viewer may not decide is
@@ -446,7 +446,7 @@ async def test_a_sales_role_with_approvals_decide_cannot_decide_it(
 
     for approve in (True, False):
         with pytest.raises(NotFoundError):
-            await decide(lane, approval_id, access(tenancy, scopes=SALES_PIC), approve=approve)
+            await decide(lane, approval_id, access(tenancy, scopes=CONTEXT_ROLE), approve=approve)
 
     await _still_pending(lane, tenancy, approval_id)
     assert await items(lane, tenancy) == []

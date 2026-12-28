@@ -237,7 +237,7 @@
 @layer components {
   /* antd draws inline code at 85% of the body (about 10 px at 12): on every rule
      key, item code and version (2026-10-27 sweep). No text below the theme's
-     small size (ui-quality.md §8: stacked diacritics stop being legible). */
+     small size (ui-quality.md section 8: stacked diacritics stop being legible). */
   .ant-typography code,
   .ant-typography kbd {
     font-size: max(var(--ant-font-size-sm), 85%);

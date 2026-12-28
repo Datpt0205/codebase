@@ -264,7 +264,7 @@ describe("/approvals and the stamped scope (ADR 0004)", () => {
   });
 });
 
-describe("/approvals sends one Idempotency-Key per press (ui-quality §3)", () => {
+describe("/approvals sends one Idempotency-Key per press (ui-quality.md section 3)", () => {
   async function pressApprove() {
     const approve = await screen.findByRole("button", { name: /^Duyệt$/ });
     // A loading button drops clicks: press once the last decision settled.
@@ -318,7 +318,7 @@ describe("/approvals sends one Idempotency-Key per press (ui-quality §3)", () =
   });
 });
 
-describe("/approvals while the browser is offline (ui-quality §4)", () => {
+describe("/approvals while the browser is offline (ui-quality.md section 4)", () => {
   it("disables both decisions with the offline reason and sends nothing", async () => {
     const descriptor = Object.getOwnPropertyDescriptor(
       window.navigator,

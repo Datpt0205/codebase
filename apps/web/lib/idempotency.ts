@@ -3,7 +3,7 @@
 import { useRef } from "react";
 
 /**
- * The `Idempotency-Key` a mutation carries (ui-quality §3), one owner for
+ * The `Idempotency-Key` a mutation carries (ui-quality.md section 3), one owner for
  * every page that sends one.
  *
  * A key is minted once per press of one action with one payload, reused when

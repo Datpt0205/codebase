@@ -18,7 +18,7 @@ from pg_harness import DatabaseUrls
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from dw_kernel.errors import ConflictError, NotFoundError, PermissionDeniedError
+from dw_kernel.errors import NotFoundError, PermissionDeniedError
 from dw_kernel.ports import SystemClock, Uuid4Generator
 from dw_platform.adapters.persistence import tables
 from dw_platform.adapters.persistence.identity_provisioning import SqlIdentityBootstrap
@@ -343,9 +343,6 @@ async def test_a_membership_in_another_tenant_reads_as_none(
 # Measured at the customer site: the company's admin could not give themselves
 # "Trưởng bộ phận". A grant by anyone but a Platform Admin keeps every
 # administrative role held in the workspace, accepts one re-stated, adds none.
-# Separation of duties still holds after it: sales_head (and sales_pic) carry
-# sales.price.read, which no member admin holds without the tenant's waiver, so these tests use
-# sales_viewer as the work role.
 
 
 async def _roles_in(engine: AsyncEngine, user_id: uuid.UUID) -> set[str]:
@@ -376,10 +373,10 @@ async def test_an_org_admin_gives_themselves_a_work_role_and_stays_admin(
         GrantMembership(
             email="self-admin@fpt.com",
             workspace_id=ALPHA_WS,
-            role_keys=frozenset({"org_admin", "sales_viewer"}),
+            role_keys=frozenset({"org_admin", "executive"}),
         ),
     )
-    assert await _roles_in(app_engine, me) == {"org_admin", "sales_viewer"}
+    assert await _roles_in(app_engine, me) == {"org_admin", "executive"}
 
     # Left out of the next save, the admin role is still kept.
     await grant.handle(
@@ -390,19 +387,6 @@ async def test_an_org_admin_gives_themselves_a_work_role_and_stays_admin(
     )
     assert await _roles_in(app_engine, me) == {"org_admin", "member"}
 
-    # The rail no longer stops "Trưởng bộ phận"; separation of duties
-    # does, in the database, and nothing is written or audited.
-    with pytest.raises(ConflictError) as refused:
-        await grant.handle(
-            myself,
-            GrantMembership(
-                email="self-admin@fpt.com",
-                workspace_id=ALPHA_WS,
-                role_keys=frozenset({"org_admin", "sales_head"}),
-            ),
-        )
-    assert refused.value.details["rule"] == "sod_sales_price_vs_member_admin"
-    assert await _roles_in(app_engine, me) == {"org_admin", "member"}
     assert await _audit_actions(app_engine, me) == ["platform.membership.grant"] * 3
 
 
@@ -417,10 +401,10 @@ async def test_an_org_admin_changes_another_admins_work_roles_and_not_their_admi
         GrantMembership(
             email="other-admin@fpt.com",
             workspace_id=ALPHA_WS,
-            role_keys=frozenset({"org_admin", "sales_viewer"}),
+            role_keys=frozenset({"org_admin", "executive"}),
         ),
     )
-    assert await _roles_in(app_engine, colleague) == {"org_admin", "sales_viewer"}
+    assert await _roles_in(app_engine, colleague) == {"org_admin", "executive"}
 
     await grant.handle(
         _admin_context(),
@@ -515,7 +499,7 @@ async def test_a_service_accounts_roles_are_changed_by_a_platform_admin_only(
         )
     grant, _revoke = _handlers(app_engine)
     asked = GrantMembership(
-        email="grant-lane@fpt.com", workspace_id=ALPHA_WS, role_keys=frozenset({"sales_viewer"})
+        email="grant-lane@fpt.com", workspace_id=ALPHA_WS, role_keys=frozenset({"executive"})
     )
 
     with pytest.raises(PermissionDeniedError, match="tài khoản dịch vụ"):
@@ -524,4 +508,4 @@ async def test_a_service_accounts_roles_are_changed_by_a_platform_admin_only(
     assert await _audit_actions(app_engine, user_id) == []
 
     await grant.handle(_platform_admin_context(), asked)
-    assert await _memberships_of(app_engine, user_id) == [(ALPHA, ["sales_viewer"])]
+    assert await _memberships_of(app_engine, user_id) == [(ALPHA, ["executive"])]

@@ -71,7 +71,7 @@ async def simple_get(origin: str) -> httpx.Response:
 
 
 async def test_the_web_may_read_the_servers_clock() -> None:
-    # The web computes "còn X giờ" against the response's Date (ui-quality §8);
+    # The web computes "còn X giờ" against the response's Date (ui-quality.md section 8);
     # a cross-origin page cannot read a header the API does not expose.
     response = await simple_get(WEB_ORIGIN)
     assert response.headers["access-control-allow-origin"] == WEB_ORIGIN

@@ -8,7 +8,7 @@ import { sessionPhase, useSessionEnded } from "../lib/session-expiry";
 import { useNow } from "../lib/use-now";
 
 /**
- * The shell's word on the sign-in (ui-quality §4, WCAG 2.2.1): a few minutes
+ * The shell's word on the sign-in (ui-quality.md section 4, WCAG 2.2.1): a few minutes
  * before it ends, how long is left and a way to stay signed in; once it has
  * ended, that it has, with the way back. It never leaves the page by itself:
  * what was being typed stays on screen until the person presses "Đăng nhập

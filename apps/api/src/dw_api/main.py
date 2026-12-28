@@ -73,7 +73,7 @@ _CORS_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
 # Response headers the browser client may read. `Date` is the server's clock,
 # which every response already carries (RFC 9110): the web counts "còn X giờ"
 # against it rather than against a device whose clock may be wrong
-# (ui-quality §8). A cross-origin page cannot read it unless it is listed.
+# (ui-quality.md section 8). A cross-origin page cannot read it unless it is listed.
 # Content-Disposition: a download keeps the name the server gave it (the
 # the ERP file is named for its request), which a cross-origin page reads only
 # when it is exposed. The model notice: which model steps were sent to the

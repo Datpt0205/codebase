@@ -1,6 +1,6 @@
 """Model usage → telemetry (replaces InMemoryUsageRecorder in wired processes).
 
-Emits the §21.3 token metrics with safe, low-cardinality labels. Content never
+Emits the section 21.3 token metrics with safe, low-cardinality labels. Content never
 leaves the process — only counts, providers and versioned identifiers.
 """
 

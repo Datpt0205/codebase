@@ -1,4 +1,4 @@
-"""TelemetryUsageRecorder emits §21.3 token metrics with safe labels only."""
+"""TelemetryUsageRecorder emits section 21.3 token metrics with safe labels only."""
 
 from __future__ import annotations
 

@@ -7,7 +7,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 /**
  * A list's view, kept in the URL (`?tab=…&q=…&sort=…&status=a,b`), so the
- * view is a link a colleague can open and Back restores (ui-quality §11).
+ * view is a link a colleague can open and Back restores (ui-quality.md section 11).
  * A value equal to its default is left out of the URL.
  */
 export function useUrlParam(
