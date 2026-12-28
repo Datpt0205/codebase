@@ -1,5 +1,5 @@
 ---
-status: Proposed
+status: Accepted
 date: 2026-12-28
 source:
     - ../../.claude/rules/sdlc.md

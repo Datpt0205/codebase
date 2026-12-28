@@ -55,6 +55,8 @@ Mỗi dòng khách ký đều tra ngược được về câu khách đã nói l
 | 9. Đưa lên máy, nghiệm thu | DevOps, triển khai | Bản chạy thử, biên bản nghiệm thu | **Duyệt lần 3: khách ký**                 |
 | 10. Rút bài học            | Cả đội             | Luật hoặc bài kiểm tra mới        | Bạn                                       |
 
+**Trước bước 1 còn một việc:** khảo sát trước khi ký hợp đồng, để biết có nên nhận và báo giá bao nhiêu (phần 6).
+
 **Người luôn giữ thêm bốn việc nhỏ:** trả lời câu hỏi của agent, gộp code vào bản chung, bấm lệnh đưa lên máy chủ, cấp quyền và mật khẩu. Còn lại agent tự chạy.
 
 Bốn nguyên tắc giữ chất lượng:
@@ -80,6 +82,7 @@ Một người có thể giữ hết các vai này. Nếu bạn không làm kỹ
 
 ### Kinh doanh, BA, người làm việc với khách
 
+- **Trước hợp đồng:** khảo sát quy trình và phần mềm của khách để ra thời gian, giá và model.
 - **Việc của bạn:** lấy thông tin thật, đọc và kiểm từng yêu cầu, dẫn buổi nghiệm thu.
 - **Agent làm giúp:** đọc tài liệu, vẽ quy trình, soạn câu hỏi, viết SRS và kịch bản nghiệm thu.
 - **Chỉ bạn quyết được:** khách thật sự muốn gì, việc nào máy được tự làm, thế nào là đạt.
@@ -122,6 +125,23 @@ Một người có thể giữ hết các vai này. Nếu bạn không làm kỹ
 Dev, tester, DevOps và bảo mật mở tiếp `docs/sdlc/README.md` trong codebase: mỗi vai có sẵn file cần đọc và lệnh cần gõ.
 
 ## 6. Khảo sát và viết yêu cầu
+
+### Trước khi ký hợp đồng
+
+Khảo sát lúc này để trả lời ba câu: **làm mất bao lâu, giá bao nhiêu, dùng model nào.** Ký rồi mới khảo sát thì mọi điều bất ngờ đều do mình chịu.
+
+| Phải biết trước khi ký        | Cách kiểm                                                                                                | Nếu chưa ổn                                                          |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Quy trình đã chuẩn hóa chưa   | Lấy ba hồ sơ gần nhất của **ít nhất hai người** cùng làm, so từng bước. Mỗi người một kiểu là chưa chuẩn | Khách thống nhất trước, hoặc báo giá cho từng kiểu                   |
+| Mỗi khách của họ có khác nhau | Xin hồ sơ của vài khách khác nhau nhất                                                                   | Đợt 1 chỉ làm kiểu hay gặp nhất, các kiểu còn lại ghi ngoài phạm vi  |
+| Phần mềm đã sẵn sàng để nối   | **Đọc thử một bản ghi thật,** và ghi thử một bản ghi nếu phải ghi. Nghe nói "có API" thì chưa tính       | Ghi vào hợp đồng: khách mở quyền trước ngày nào                      |
+| Hãng giữ phần mềm có hợp tác  | Hỏi thẳng hãng, xin trả lời bằng văn bản, hỏi luôn phí và thời gian                                      | Báo giá đường vòng thành một dòng riêng, vì đây là chỗ khó đoán nhất |
+| Dữ liệu được đi tới đâu       | Hỏi IT và người chịu trách nhiệm bảo mật                                                                 | Loại ngay các model không được phép                                  |
+| Model có đọc nổi không        | Chạy mười mẫu thật trên hai model                                                                        | Ghi là chưa thử, chưa báo giá phần máy                               |
+
+Kết quả là một bản đề nghị: **ký, ký có điều kiện, bán gói khảo sát trước, hoặc không nhận.** Thời gian ghi theo khoảng (thấp, hay gặp, cao), không ghi một con số đẹp. Điều nào chưa biết thì thành điều kiện trong hợp đồng, ví dụ: tiến độ tính từ ngày khách mở quyền. Agent có sẵn mẫu cho bản này (`presale-survey`).
+
+### Sau khi ký
 
 **Trước buổi gặp,** xin quy trình đang dùng, biểu mẫu và ba hồ sơ thật gần nhất. Xin gặp người trực tiếp làm việc đó, không chỉ trưởng phòng. Xin phép ghi âm. Cho agent đọc trước để chỉ hỏi những gì chưa có câu trả lời.
 
@@ -194,9 +214,11 @@ Buổi nghiệm thu tốt là buổi không có gì bất ngờ. **Chốt từ l
 
 ## 9. Làm với đối tác và nhiều dự án
 
+- **Hãng giữ phần mềm của khách cũng là một đối tác.** Họ không ký hợp đồng với mình, nhưng họ không hợp tác thì mình phải đi đường vòng. Hỏi họ từ trước khi ký (phần 6).
 - **Đối tác nhận ticket, không nhận lời nói.** Mỗi ticket ghi làm gì, thế nào là xong, không làm gì.
 - **Code của đối tác qua cùng cửa kiểm tra** như code của mình.
 - **Giao diện và dữ liệu dùng chung do mình giữ.** Đối tác dùng lại, không tự làm bản riêng.
+- **Mỗi khách một repo riêng tư.** Khách muốn bao nhiêu Digital Worker thì đều nằm trong đó. Khách khác thì chép lại codebase từ đầu.
 - **Bài học của dự án này phải tới được dự án sau.** Xong mỗi dự án, bài học được đưa vào sổ tay của agent, không để trong đầu ai.
 
 ## 10. Bài học từ dự án thật
@@ -207,6 +229,7 @@ Mỗi dòng là một chuyện đã xảy ra. Tên khách được bỏ đi. Cá
 
 | Bài học                                                 | Chuyện đã gặp                                                                                  | Từ nay làm thế nào                                                                        |
 | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| **Khảo sát kỹ trước khi ký**                            | Hãng giữ phần mềm chính của khách không hợp tác, nên phải đi đường vòng rất khó và tốn công    | Hỏi hãng và nối thử một bản ghi thật trước khi báo giá. Đường vòng là một dòng giá riêng  |
 | **Xem dữ liệu thật trước khi hỏi khách**                | Có hai câu định hỏi khách, mỗi câu chỉ cần một lần tra dữ liệu là ra                           | Đọc tài liệu và dữ liệu trước. Chỉ hỏi điều cả hai không trả lời được, kèm con số đã thấy |
 | **Màn hình trống không có nghĩa là không có bước đó**   | Thấy màn hình chưa có dữ liệu nên đã rút một phần thiết kế, trong khi đó là bước duyệt có thật | Ghi "ngày đó chưa có dữ liệu" và giữ bước lại                                             |
 | **Gửi yêu cầu thì nói cần gì, đừng dạy khách cách làm** | Bản gửi IT của khách kèm cả hướng dẫn, vừa dài vừa như lên lớp                                 | Mỗi thứ cần một dòng. Làm thế nào là việc của họ                                          |

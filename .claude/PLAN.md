@@ -53,7 +53,6 @@ own file and a row here.
     - spend guard dollar thresholds per plan;
     - a retention term for offboarding export bundles;
     - how many superseded document versions to keep.
-- **Delivery:** accept or change ADR 0038 (`ai-sdlc.md`).
 - **Platform:**
     - backfill ADRs with a status (`docs/agents/domain.md`): 46 citations of
       ADR-001..003 point at documents this repo never had.

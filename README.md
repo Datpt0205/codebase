@@ -45,6 +45,7 @@ make infra-up         # Postgres, Qdrant, Valkey, S3 (SeaweedFS), Keycloak, docg
 make migrate          # create the schema
 make seed-dev         # demo users; they sign in with DW_DEV_USER_PASSWORD
 make dev              # api + worker + web, with reload
+make smoke-sign-in    # in another terminal: a demo user signs in, end to end
 ```
 
 Everything is also runnable as containers: `make docker-up`.

@@ -8,7 +8,10 @@ description: Conduct the delivery of a product from survey to acceptance with a 
 The steps, their makers and their judges are `.claude/rules/sdlc.md`. This
 skill only walks them.
 
-1. **Locate.** Once per checkout, `claude plugin list` shows
+1. **Locate.** A new customer starts in a new private repository
+   (`docs/sdlc/README.md`, "Khách mới"); a second worker for the same customer
+   is a new product in theirs. With no contract yet, the step is
+   `presale-survey`. Once per checkout, `claude plugin list` shows
    `mattpocock-skills` enabled: the steps use its `grilling`, `domain-modeling`,
    `prototype`, `research`, `tdd` and `code-review`. Run `make sdlc-status`. For a product that does not exist, run
    `make sdlc-new NAME=<product>`, add its area file `.claude/plans/<product>.md`

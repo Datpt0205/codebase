@@ -25,5 +25,8 @@ earned.
    `.claude/skills/ba-discovery/references/workflow-patterns.md`, neutral.
 7. **Remove one rule** that nobody needed this time. Rules that only grow stop
    being read.
+8. **Write the real days** beside the estimate in "Số ngày thật", per step,
+   variant and connection. The next `presale-survey` quotes from this table; in
+   a private repository, bring the neutral row back to the codebase.
 
 Done when no row's "Đưa vào đâu" is empty.

@@ -21,7 +21,7 @@ COMPOSE := docker compose --env-file .env -f infra/compose/docker-compose.yml
         test-unit coverage test-integration test-architecture test-contract test-hooks \
         test-e2e test-web test-all eval-smoke test-eval-smoke \
         generate-contracts new-context release-manifest release-manifest-check ci \
-        sdlc-new sdlc-status sdlc-check sdlc-srs
+        sdlc-new sdlc-status sdlc-check sdlc-srs seed-dev smoke-sign-in
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
@@ -68,6 +68,9 @@ migrate: db-migrate ## Alias for db-migrate
 
 seed-dev: ## Demo tenants and users, each with a login (local only; needs infra-up, migrate)
 	bash -c 'set -a; . ./.env; set +a; uv run python scripts/seed_dev.py && uv run python scripts/keycloak_dev_users.py'
+
+smoke-sign-in: ## Sign in as a demo user through Keycloak and ask the API who it is
+	bash -c 'set -a; . ./.env; set +a; uv run python scripts/smoke_sign_in.py $(or $(EMAIL),an.nguyen@alpha.local)'
 
 # ---------------------------------------------------------------------- dev --
 dev: ## Run API + worker + web locally (infra must be up)

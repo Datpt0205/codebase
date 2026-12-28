@@ -292,6 +292,18 @@ jobs:
         # --retry-all-errors: docker-proxy answers "connection reset" (exit 56)
         # before the container listens, which --retry-connrefused does not cover.
         run: curl --fail --retry 40 --retry-delay 5 --retry-connrefused --retry-all-errors -o /dev/null http://localhost:3000
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.11.31"
+          enable-cache: true
+      - name: "First run: demo users exist and one signs in"
+        # README "Getting started" as a person new to the repo walks it, on a
+        # machine that has nothing: the stack, the demo users, a real sign-in
+        # through Keycloak, and the API naming that person's workspace.
+        run: |
+          uv sync --all-packages
+          make seed-dev
+          make smoke-sign-in
       - name: trivy (image vulnerabilities, HIGH+ with a fix available)
         # Here rather than in the security job because this is where the images
         # already exist; building them twice to scan them costs four minutes.

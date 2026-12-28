@@ -1,7 +1,7 @@
 # AI-SDLC: one person, a team of agents
 
 **State (2026-12-28):** the process, its skills, judges, templates, check and
-worked example exist (ADR 0038, Proposed). One agent rehearsed steps 1 to 7 on
+worked example exist (ADR 0038, Accepted). One agent rehearsed steps 1 to 7 on
 an invented product, from a fictional survey to a first built ticket. It did
 not pass gate A or B, and that is what it was for: a PO judge with no bar
 failed the specs three times with new points each time, adopted defaults had no
@@ -25,12 +25,12 @@ and research steps, a real product, a real customer.
 4. Run `make seed-dev` and one real deploy with `scripts/deploy.sh`: both are
    tested on their logic only.
 
-## Decisions owed
+## Decided
 
-- ADR 0038: accept, or say what to change.
-- Whether a product's `docs/products/<name>/` may live in this public
-  repository. Until answered, a customer's record lives in that product's own
-  private repository.
+- 2026-12-28: ADR 0038 accepted.
+- 2026-12-28: one customer, one private repository, holding every worker that
+  customer asks for; another customer starts again from this codebase.
+- 2026-12-28: the platform code is brought up to date here in batches (3 above).
 
 ## Slice log
 
@@ -42,3 +42,6 @@ and research steps, a real product, a real customer.
   commit and waits for health; backups run under cron (`scripts/test_deploy.sh`).
 - 2026-12-28: a generated context's route takes the verified caller, and
   `test_routes_need_identity.py` fails any route that answers without a token.
+- 2026-12-28: `presale-survey` and `_template/presale.md`: how standard the
+  process is, whether each connection was really tried, the detour priced on its
+  own line, unknowns turned into conditions of the contract.

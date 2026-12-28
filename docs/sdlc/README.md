@@ -22,17 +22,30 @@ make sdlc-check                    # chỗ nào đứt dấu vết
 
 Bản đã điền sẵn để xem: [example](example/). Luật cho agent, và ai làm ai soi ở từng bước: [.claude/rules/sdlc.md](../../.claude/rules/sdlc.md).
 
+## Khách mới
+
+Mỗi khách một repo riêng tư. Khách đó muốn bao nhiêu Digital Worker thì đều nằm trong repo ấy, mỗi con một lần `make sdlc-new`. Khách khác thì làm lại từ đầu các bước này. Đừng bấm Fork trên GitHub: bản fork của một repo công khai cũng công khai.
+
+```bash
+git clone https://github.com/Datpt0205/codebase dw-ten-khach && cd dw-ten-khach
+git remote rename origin codebase
+git remote set-url --push codebase no-push          # tài liệu khách không thể lỡ tay đẩy lên repo công khai
+gh repo create TEN-TO-CHUC/dw-ten-khach --private --source . --remote origin --push
+```
+
+Lấy bản mới của bộ khung: `git fetch codebase && git merge codebase/main`. Bài học dùng chung thì viết lại không có tên khách, rồi mở pull request ở repo codebase.
+
 ## Bạn ở vai nào thì mở gì trước
 
-| Vai            | Mở đầu tiên                                                                                                         | Lệnh hoặc skill hay dùng                                         |
-| -------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Kinh doanh, BA | [huong-dan.md](huong-dan.md) phần 6, [bản khảo sát mẫu](example/products/leave-requests/discovery.md)               | `ba-discovery`, `ba-spec`, `make sdlc-srs NAME=…`                |
-| SA, tech lead  | [CLAUDE.md](../../CLAUDE.md), [phương án mẫu](example/products/leave-requests/plan.md)                              | `sa-plan`, `plan-tickets`                                        |
-| Dev            | [README](../../README.md) "Getting started" và "Adding a bounded context", một ticket mẫu trong [example](example/) | `make new-context NAME=…`, `dev-ticket`, `make ci`               |
-| UX/UI          | [DESIGN.md](../../DESIGN.md), [bản giao diện mẫu](example/products/leave-requests/ux.md)                            | `ux-brief`, `product-design-engineering`                         |
-| Tester         | [QUALITY.md](../../QUALITY.md), [test case mẫu](example/products/leave-requests/test-cases.md)                      | `qa-test-design`, `make qa-list`                                 |
-| DevOps         | [README](../../README.md) "Environments", `infra/compose/`                                                          | `ops-release`, `scripts/deploy.sh`, `scripts/backup_postgres.sh` |
-| Bảo mật        | [CLAUDE.md](../../CLAUDE.md) "Tenancy and authorization", skill `security-owasp`                                    | `make qa-security`, agent `security-reviewer`                    |
+| Vai            | Mở đầu tiên                                                                                                         | Lệnh hoặc skill hay dùng                                            |
+| -------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Kinh doanh, BA | [huong-dan.md](huong-dan.md) phần 6, [bản khảo sát mẫu](example/products/leave-requests/discovery.md)               | `presale-survey`, `ba-discovery`, `ba-spec`, `make sdlc-srs NAME=…` |
+| SA, tech lead  | [CLAUDE.md](../../CLAUDE.md), [phương án mẫu](example/products/leave-requests/plan.md)                              | `sa-plan`, `plan-tickets`                                           |
+| Dev            | [README](../../README.md) "Getting started" và "Adding a bounded context", một ticket mẫu trong [example](example/) | `make new-context NAME=…`, `dev-ticket`, `make ci`                  |
+| UX/UI          | [DESIGN.md](../../DESIGN.md), [bản giao diện mẫu](example/products/leave-requests/ux.md)                            | `ux-brief`, `product-design-engineering`                            |
+| Tester         | [QUALITY.md](../../QUALITY.md), [test case mẫu](example/products/leave-requests/test-cases.md)                      | `qa-test-design`, `make qa-list`                                    |
+| DevOps         | [README](../../README.md) "Environments", `infra/compose/`                                                          | `ops-release`, `scripts/deploy.sh`, `scripts/backup_postgres.sh`    |
+| Bảo mật        | [CLAUDE.md](../../CLAUDE.md) "Tenancy and authorization", skill `security-owasp`                                    | `make qa-security`, agent `security-reviewer`                       |
 
 Mỗi Digital Worker mới gồm hai phần: hồ sơ ở `docs/products/<tên>/` và code ở `packages/python/dw_<tên>/`. Tên đầu dùng gạch ngang, tên sau dùng gạch dưới: `don-nghi-phep` và `dw_don_nghi_phep`. Phần còn lại của repo là bộ khung dùng chung.
 

@@ -10,8 +10,10 @@ customer who has never seen this repository.
 
 1. **Read everything given**, whole. List each document with its date. Where
    two disagree, both sides go to a `CH-` question; the newer one is not
-   automatically right. Real customer files stay outside git: this repository
-   is public (`scripts/check_public_repo.py`).
+   automatically right. Start from `presale.md` when there is one: its
+   variants and unknowns are your first questions. Real customer files stay
+   outside git, and nothing of a customer is ever written in the public
+   codebase (`scripts/check_public_repo.py`), only in their private repository.
 2. **Look before you ask.** Where you may read the system of record or an
    export of it, measure how people really fill it in: counts, the usual
    shapes, the odd ones. A question the documents or the data answer is not
@@ -45,7 +47,7 @@ customer who has never seen this repository.
    departments use differently is two terms.
 
 Done when every step of both diagrams traces to a source or a `CH-`, every
-`CH-` says whether it blocks, and the person approved the file.
+`CH-` says whether it blocks, and the person confirmed the file.
 
 What people describe is the procedure; what they do is the process. Ask for
 the last three real cases and compare.

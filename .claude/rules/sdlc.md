@@ -15,6 +15,12 @@ One fact, one file. The customer's SRS is generated (`make sdlc-srs`), never
 retyped. `docs/products/<product>/` holds what lasts; tickets are work in
 progress and live in the tracker (`docs/agents/issue-tracker.md`).
 
+**One customer, one private repository**, holding every Digital Worker that
+customer asked for, each a product under `docs/products/` and a bounded
+context. Another customer starts again from the codebase
+(`docs/sdlc/README.md`, "Khách mới"). Only neutral lessons and code come back,
+because the codebase is public.
+
 ## Who makes, who judges
 
 A **maker** is a skill in the main session, because it has to talk with the
@@ -25,6 +31,7 @@ not write its verdict: it saves the judge's report, word for word, under
 
 | Step                     | Maker (skill)                               | Judge (agent)                                       |
 | ------------------------ | ------------------------------------------- | --------------------------------------------------- |
+| 0 Before the contract    | `presale-survey`                            | the person, who signs or not                        |
 | 1 Discovery              | `ba-discovery`                              | the person                                          |
 | 2-3 Requirements         | `ba-spec`                                   | `po-reviewer`, then **gate A: the person**          |
 | 4 Screens                | `ux-brief`                                  | `tech-lead`, with the plan                          |
