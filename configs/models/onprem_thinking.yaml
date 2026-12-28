@@ -1,0 +1,34 @@
+schema_version: "1.0"
+profile_id: onprem_thinking
+routing_policy_version: "1.0.0"
+# `onprem`, whose `thinking_profile` names this one, with thinking ON for the
+# tool-calling route only: an agent turn that has to weigh rules asks for it
+# (`AgentTurnKit.turn(thinking=True)`). Every other route is onprem's. No
+# worker's default is it. Same server, model and budgets as `onprem`.
+structured_extraction:
+  provider: onprem
+  model: qwen3.5-9b
+  timeout_seconds: 300
+  reasoning_effort: none
+  temperature: 0.0
+  max_input_tokens: 24000
+reasoning:
+  provider: onprem
+  model: qwen3.5-9b
+  timeout_seconds: 180
+  reasoning_effort: low
+chat:
+  provider: onprem
+  model: qwen3.5-9b
+  timeout_seconds: 120
+  reasoning_effort: low
+  temperature: 0.0
+  max_input_tokens: 6000
+embedding:
+  provider: onprem
+  model: bge-m3:567m
+  dimensions: 1024
+  timeout_seconds: 120
+budgets:
+  max_input_tokens_per_run: 400000
+  max_cost_usd_per_run: 0.01

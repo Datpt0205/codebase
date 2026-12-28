@@ -5,6 +5,12 @@ to handle, run each one's effect, and mark it delivered. Delivery is at-least-on
 - the attempt is counted at claim time and the row is marked afterwards - so every
 handler wired here has to be idempotent.
 
+A failed event waits before it is claimed again (`retry_delay`, doubling from
+thirty seconds), so its attempts outlast a reader or a scanner restarting
+instead of being spent in the seconds the outage lasts. One that
+spends them all waits for a person: `outbox_alarms` tells the tenant's
+administrators, and the admin page "Việc nền lỗi" sends it back to the queue.
+
 **No effect is wired today, deliberately.** Research-on-account-created and
 re-score-on-lead-evidence both used to live here, and both were removed rather
 than switched off: an event says what happened, never who caused it, so a
@@ -26,12 +32,16 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Mapping
+from datetime import timedelta
+
+from pydantic import ValidationError
 
 from dw_kernel.ports import UtcClock
 from dw_observability.metrics import DW_OUTBOX_BACKLOG_SIZE, DW_OUTBOX_OLDEST_PENDING_AGE_SECONDS
 from dw_observability.telemetry import TelemetryPort
 from dw_platform.application.ports import OutboxDrainPort
 from dw_platform.domain.outbox import OutboxEvent
+from dw_worker.watchdog import mark_progress
 
 logger = logging.getLogger("dw_worker.outbox")
 
@@ -39,24 +49,89 @@ EventHandler = Callable[[OutboxEvent], Awaitable[str]]
 """Deliver one event and say in a few words what it did, for the log."""
 
 _ERROR_LIMIT = 500
+# The first wait after a failure; each one after doubles it, up to the cap.
+_FIRST_DELAY = timedelta(seconds=30)
+_MAX_DELAY = timedelta(minutes=15)
+
+
+# What a waiting event waits for is asked again within this long of its return.
+_MAX_WAIT = timedelta(minutes=5)
+
+
+def wait_delay(waited: timedelta) -> timedelta:
+    """The next wait of an event that has waited ``waited`` since it
+    happened: a quarter of that, so it grows as the outage does, between the
+    first retry's delay and five minutes."""
+    return min(max(waited / 4, _FIRST_DELAY), _MAX_WAIT)
+
+
+def retry_delay(attempts_made: int) -> timedelta:
+    """The wait before the next attempt, after ``attempts_made`` failed ones."""
+    factor = 1 << max(attempts_made - 1, 0)
+    return min(_FIRST_DELAY * factor, _MAX_DELAY)
 
 
 class UndeliverableEventError(Exception):
-    """The event cannot be delivered as written, and retrying will not help."""
+    """The handler refused the event itself: a payload that does not parse, or a
+    refusal of what it asks for — not a failure of the handler or a dependency.
+
+    It changes how the failure is reported (one error line with the reason, no
+    traceback), not how it is retried: the event stays undelivered and is
+    claimed again until ``max_attempts`` is spent, like any other failure. A
+    refusal believed final has turned out not to be — a settlement losing a
+    race to another delivery was refused once and found the decision applied
+    on the next look (9704778) — so a bounded retry is the safe answer, and a
+    handler should still raise this only when a retry is not expected to help.
+    """
+
+    @classmethod
+    def unparsable(cls, invalid: ValidationError) -> UndeliverableEventError:
+        """A payload that does not parse, said by where and why only. The
+        reason is logged and stored on the event's row, and pydantic's own
+        text quotes the input: a model's answer, a customer's value. A loc
+        segment that is not a name (a key a payload could carry) is a "?"."""
+        where = ", ".join(
+            ".".join(str(p) if isinstance(p, int) or p.isidentifier() else "?" for p in e["loc"])
+            + f":{e['type']}"
+            for e in invalid.errors(include_url=False, include_input=False)[:5]
+        )
+        return cls(f"payload does not parse ({invalid.error_count()} errors: {where})")
 
 
-async def _deliver(event: OutboxEvent, handler: EventHandler, drain: OutboxDrainPort) -> None:
+class EventWaitsError(Exception):
+    """What the event needs is not there now (a gateway that is down): the
+    event is claimed again later and this delivery spends no attempt. Raised
+    only where a handler knows it is that; an effect that failed, or whose
+    answer was lost, is an ordinary failure and is counted."""
+
+
+async def _deliver(
+    event: OutboxEvent, handler: EventHandler, drain: OutboxDrainPort, clock: UtcClock
+) -> None:
+    retry_at = clock.now() + retry_delay(event.attempts)
     try:
         outcome = await handler(event)
     except UndeliverableEventError as exc:
-        # A retry cannot fix the event itself, so the reason is recorded and the
-        # attempt budget is left to run out rather than being burned in a loop.
+        # The reason is the event's, so it is recorded without a traceback. The
+        # attempt was counted at claim, so the retries are bounded by
+        # `max_attempts` either way; nothing here shortens them.
         logger.error("outbox event %s (%s) is undeliverable: %s", event.id, event.event_type, exc)
-        await drain.record_failure(event.id, error=str(exc)[:_ERROR_LIMIT])
+        await drain.record_failure(event.id, error=str(exc)[:_ERROR_LIMIT], retry_at=retry_at)
+        return
+    except EventWaitsError as exc:
+        now = clock.now()
+        logger.warning("outbox event %s (%s) waits: %s", event.id, event.event_type, exc)
+        await drain.record_wait(
+            event.id,
+            reason=f"waits: {exc}"[:_ERROR_LIMIT],
+            retry_at=now + wait_delay(now - event.occurred_at),
+        )
         return
     except Exception as exc:
         logger.exception("outbox event %s (%s) failed", event.id, event.event_type)
-        await drain.record_failure(event.id, error=f"{type(exc).__name__}: {exc}"[:_ERROR_LIMIT])
+        await drain.record_failure(
+            event.id, error=f"{type(exc).__name__}: {exc}"[:_ERROR_LIMIT], retry_at=retry_at
+        )
         return
     await drain.mark_processed(event.id)
     logger.info("outbox event %s (%s): %s", event.id, event.event_type, outcome)
@@ -85,7 +160,8 @@ def build_outbox_consumer(
             event_types=event_types, limit=batch_size, max_attempts=max_attempts
         )
         for event in events:
-            await _deliver(event, handlers[event.event_type], drain)
+            await _deliver(event, handlers[event.event_type], drain, clock)
+            mark_progress()
 
         backlog = await drain.backlog(event_types=event_types, max_attempts=max_attempts)
         telemetry.set_gauge(DW_OUTBOX_BACKLOG_SIZE, backlog.pending, {})

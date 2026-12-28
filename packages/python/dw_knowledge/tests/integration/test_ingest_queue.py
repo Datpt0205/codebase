@@ -18,7 +18,9 @@ from runtime_harness import RuntimeUrls
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from dw_kernel.errors import PermissionDeniedError
 from dw_kernel.ports import IdGenerator, UtcClock, Uuid4Generator
+from dw_knowledge.gateway import GLOBAL_PUBLISH_SCOPE
 from dw_knowledge.ingest_jobs import EnqueueIngestCommand, IngestJobStore
 from dw_platform.application.access_context import AccessContext
 
@@ -238,3 +240,28 @@ async def test_a_done_job_releases_its_lease(
     settled = await store.get(claimed.id, context)
     assert settled is not None and settled.status == "done"
     assert settled.lease_until is None
+
+
+async def test_a_global_job_is_stamped_only_for_a_holder_of_the_scope(
+    queue: tuple[IngestJobStore, MovableClock], make_context: ContextFactory
+) -> None:
+    """The worker publishes across tenants on `publish_global_checked`, never on
+    `scope`, which is the uploader's choice."""
+    store, _ = queue
+    reader = make_context(TENANT, WORKSPACE)
+    holder = reader.model_copy(update={"scopes": reader.scopes | {GLOBAL_PUBLISH_SCOPE}})
+    global_command = EnqueueIngestCommand(title="luat", filename="luat.pdf", scope="global")
+
+    stamped = await store.enqueue(global_command, holder, storage_key="uploads/luat")
+    company = await _enqueue(store, holder, "noi-quy")
+    with pytest.raises(PermissionDeniedError):
+        await store.enqueue(global_command, reader, storage_key="uploads/forged")
+
+    stamped_job = await store.get(stamped, holder)
+    company_job = await store.get(company, holder)
+    assert stamped_job is not None and stamped_job.publish_global_checked is True
+    assert company_job is not None and company_job.publish_global_checked is False
+    claimed = [await store.claim_next(lease_seconds=60) for _ in range(3)]
+    assert {job.id for job in claimed if job is not None} == {stamped, company}, (
+        "the refused enqueue must have written nothing"
+    )

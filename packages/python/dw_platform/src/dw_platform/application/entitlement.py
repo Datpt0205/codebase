@@ -33,6 +33,15 @@ DEFAULT_PLANS: dict[str, Plan] = {
         features=frozenset({"knowledge_search", "audit_export"}),
         quotas={"runs_per_day": 2000},
     ),
+    # No daily run limit: a known plan whose quotas
+    # name no ``runs_per_day`` is no limit (`runs_per_day` answers None), an
+    # unknown one is still refused. What first setup gives a company
+    # (`provisioning.FIRST_COMPANY_PLAN`).
+    "unlimited": Plan(
+        plan_id="unlimited",
+        name="Không giới hạn",
+        features=frozenset({"knowledge_search", "audit_export"}),
+    ),
 }
 
 
@@ -83,6 +92,6 @@ class PlanEntitlementService:
         if self.has_feature(context, feature):
             return
         raise EntitlementDeniedError(
-            "plan does not include this capability",
+            "Gói của công ty chưa có tính năng này.",
             details={"feature": feature, "plan_id": context.plan_id},
         )

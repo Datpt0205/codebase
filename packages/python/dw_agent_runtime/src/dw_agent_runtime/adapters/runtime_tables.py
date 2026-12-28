@@ -31,6 +31,9 @@ worker_runs = sa.Table(
     sa.Column("toolset_version", sa.String(16), nullable=True),
     sa.Column("policy_version", sa.String(16), nullable=True),
     sa.Column("memory_policy_version", sa.String(16), nullable=True),
+    # Migration 271bdb87af91. The profile the worker pins for the run's agent
+    # loop. Nullable only for runs started before it.
+    sa.Column("model_profile", sa.Text, nullable=True),
     # Migration 0006. The level the run ran at and the policy that decided with
     # it. Nullable only for runs started before it.
     sa.Column("autonomy_level", sa.Text, nullable=True),
@@ -47,6 +50,10 @@ worker_runs = sa.Table(
     sa.Column("trace_id", sa.Text, nullable=True),
     # The record this run is about; see migration 0059.
     sa.Column("subject_ref", sa.Text, nullable=True),
+    # Migration 9d72a85c3703. How many times this pause's decision was taken
+    # up, and before when it is not taken up again.
+    sa.Column("resume_attempts", sa.Integer, nullable=False, server_default="0"),
+    sa.Column("resume_after", sa.TIMESTAMP(timezone=True), nullable=True),
     sa.Column("created_at", sa.TIMESTAMP(timezone=True), nullable=False),
     sa.Column("updated_at", sa.TIMESTAMP(timezone=True), nullable=False),
 )
@@ -126,4 +133,27 @@ tool_executions = sa.Table(
     sa.Column("attempts", sa.Integer, nullable=False, server_default="0"),
     sa.Column("started_at", sa.TIMESTAMP(timezone=True), nullable=False),
     sa.Column("finished_at", sa.TIMESTAMP(timezone=True), nullable=True),
+)
+
+
+# Each live measurement of a model step, every context's: append-only, narrowed by tenant only.
+model_step_measurements = sa.Table(
+    "model_step_measurements",
+    metadata,
+    sa.Column("id", UUID(as_uuid=True), primary_key=True),
+    sa.Column("tenant_id", UUID(as_uuid=True), nullable=False),
+    sa.Column("workspace_id", UUID(as_uuid=True), nullable=False),
+    sa.Column("step", sa.Text, nullable=False),
+    sa.Column("model", sa.Text, nullable=False),
+    sa.Column("prompt", sa.Text, nullable=False),
+    sa.Column("metric", sa.Text, nullable=False),
+    sa.Column("value", sa.Numeric(5, 4), nullable=False),
+    sa.Column("bar", sa.Numeric(5, 4), nullable=False),
+    sa.Column("passed", sa.Boolean, nullable=False),
+    sa.Column("dataset", sa.Text, nullable=False),
+    sa.Column("measured_at", sa.TIMESTAMP(timezone=True), nullable=False),
+    sa.Column("recorded_by", sa.Text, nullable=False),
+    sa.Column(
+        "created_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.func.now()
+    ),
 )

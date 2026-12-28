@@ -31,19 +31,23 @@ from __future__ import annotations
 import re
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, Protocol
 
-from dw_kernel.errors import DomainError, NotFoundError
+from dw_kernel.errors import DomainError, NotFoundError, PermissionDeniedError
 from dw_kernel.ids import TenantId, UserId, WorkspaceId
 from dw_kernel.ports import IdGenerator, UtcClock
 from dw_platform.application.access_context import AccessContext
+from dw_platform.application.authorization import PLATFORM_ADMIN_ROLE
 from dw_platform.application.membership_admin import (
     MEMBERS_READ,
     MEMBERS_WRITE,
     UserRef,
+    administrative_roles,
     forbid_escalation,
     is_administrative,
+    replaced_roles,
+    require_service_account_admin,
 )
 from dw_platform.application.ports import AuthorizationPort
 from dw_platform.domain.audit import AuditEvent
@@ -90,6 +94,9 @@ class InviteMember:
     display_name: str
     email: str
     memberships: tuple[WorkspaceRoles, ...]
+    # True when `member_accounts` created the person's sign-in account with
+    # the invitation; the audit event says so.
+    login_account: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,7 +121,9 @@ def plan_memberships(
     workspace not asked about keeps its administrative roles and nothing else.
     """
     return {
-        ws: (current.get(ws, frozenset()) & administrative) | desired.get(ws, frozenset())
+        ws: replaced_roles(
+            current.get(ws, frozenset()), desired.get(ws, frozenset()), administrative
+        )
         for ws in current.keys() | desired.keys()
     }
 
@@ -135,12 +144,13 @@ class TenantMembersRepositoryPort(Protocol):
         context: AccessContext,
         *,
         user_id: uuid.UUID,
-        plan: Callable[[Roles], Roles],
+        plan: Callable[[Roles, bool], Roles],
         audit: Callable[[MembershipChange], AuditEvent],
     ) -> list[MembershipChange]:
         """In one transaction: read the person's memberships in this tenant
-        (NotFoundError when there are none), apply `plan` to them, write the
-        changes with one audit event each. NotFoundError for a planned
+        (NotFoundError when there are none), apply `plan` to them and to
+        whether the person is a service account (a ``service|`` subject), write
+        the changes with one audit event each. NotFoundError for a planned
         workspace outside the tenant."""
         ...
 
@@ -177,38 +187,59 @@ class TenantMembersService:
         await self.authz.require(context=context, action=MEMBERS_WRITE, resource_type=_RESOURCE)
         desired = _by_workspace(command.memberships)
         administrative = await self._checked_roles(context, desired)
+
+        def plan(current: Roles, service: bool) -> Roles:
+            require_service_account_admin(context, service=service)
+            return plan_memberships(current, desired, administrative)
+
         return await self.repo.replace_memberships(
             context,
             user_id=command.user_id,
-            plan=lambda current: plan_memberships(current, desired, administrative),
+            plan=plan,
             audit=lambda change: self._change_event(context, command.user_id, change),
         )
 
     async def invite(self, context: AccessContext, command: InviteMember) -> UserRef:
         await self.authz.require(context=context, action=MEMBERS_WRITE, resource_type=_RESOURCE)
-        display_name = command.display_name.strip()
-        if not 4 <= len(display_name) <= 120:
-            raise DomainError("a display name of 4 to 120 characters is required")
-        email = command.email.strip().lower()
-        if not _EMAIL.fullmatch(email):
-            raise DomainError("a valid email is required")
+        command = checked_invitation(command)
         desired = {ws: roles for ws, roles in _by_workspace(command.memberships).items() if roles}
-        if not desired:
-            raise DomainError("an invitation needs at least one workspace with a role")
         await self._checked_roles(context, desired)
+        details: dict[str, object] = {"login_account": True} if command.login_account else {}
         return await self.repo.invite(
             context,
-            display_name=display_name,
-            email=email,
+            display_name=command.display_name,
+            email=command.email,
             memberships=desired,
             audit=lambda user_id, ws, roles: self._event(
                 context,
                 _ACTION_INVITED,
                 user_id,
                 ws,
-                {"user_id": str(user_id), "roles": sorted(roles)},
+                {"user_id": str(user_id), "roles": sorted(roles), **details},
             ),
         )
+
+    async def manageable_member(self, context: AccessContext, user_id: uuid.UUID) -> TenantMember:
+        """The person of this tenant an admin may act on the sign-in of.
+
+        NotFoundError for anyone outside the tenant; 403 for a person holding an
+        administrative role anywhere in it, unless the caller is a Platform
+        Admin: resetting an administrator's password is signing in as them."""
+        await self.authz.require(context=context, action=MEMBERS_WRITE, resource_type=_RESOURCE)
+        member = next(
+            (m for m in await self.repo.list_members(context) if m.user_id == user_id), None
+        )
+        if member is None:
+            raise NotFoundError("Không tìm thấy người này trong công ty.")
+        if PLATFORM_ADMIN_ROLE not in context.roles:
+            catalog = await self.repo.role_catalog()
+            held = {role for m in member.memberships for role in m.role_keys}
+            if any(is_administrative(catalog.get(role, frozenset())) for role in held):
+                raise PermissionDeniedError(
+                    "Chỉ Quản trị toàn quyền mới đổi được đăng nhập của một quản trị viên.",
+                    details={"reason_code": "administrator_sign_in"},
+                )
+        return member
 
     async def _checked_roles(self, context: AccessContext, desired: Roles) -> frozenset[str]:
         """Refuse unknown roles (404) and administrative ones from a
@@ -217,9 +248,9 @@ class TenantMembersService:
         asked = frozenset(role for roles in desired.values() for role in roles)
         unknown = asked - catalog.keys()
         if unknown:
-            raise NotFoundError("unknown role", details={"roles": sorted(unknown)})
+            raise NotFoundError("Không có vai này.", details={"roles": sorted(unknown)})
         forbid_escalation(context, frozenset(s for role in asked for s in catalog[role]))
-        return frozenset(key for key, scopes in catalog.items() if is_administrative(scopes))
+        return administrative_roles(catalog)
 
     def _change_event(
         self, context: AccessContext, user_id: uuid.UUID, change: MembershipChange
@@ -255,12 +286,27 @@ class TenantMembersService:
         )
 
 
+def checked_invitation(command: InviteMember) -> InviteMember:
+    """The invitation with its name trimmed and its email lower-cased; a
+    DomainError for a name, an email or a role list no invitation may carry."""
+    display_name = command.display_name.strip()
+    if not 4 <= len(display_name) <= 120:
+        raise DomainError("Tên hiển thị cần từ 4 đến 120 ký tự.")
+    email = command.email.strip().lower()
+    if not _EMAIL.fullmatch(email):
+        raise DomainError("Email chưa đúng định dạng.")
+    if not any(row.role_keys for row in command.memberships):
+        raise DomainError("Lời mời cần ít nhất một không gian làm việc kèm vai.")
+    return replace(command, display_name=display_name, email=email)
+
+
 def _by_workspace(rows: tuple[WorkspaceRoles, ...]) -> dict[uuid.UUID, frozenset[str]]:
     merged: dict[uuid.UUID, frozenset[str]] = {}
     for row in rows:
         if row.workspace_id in merged:
             raise DomainError(
-                "a workspace appears twice", details={"workspace_id": str(row.workspace_id)}
+                "Một không gian làm việc bị chọn hai lần: bỏ dòng trùng.",
+                details={"workspace_id": str(row.workspace_id)},
             )
         merged[row.workspace_id] = row.role_keys
     return merged

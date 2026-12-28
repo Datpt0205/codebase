@@ -11,14 +11,21 @@ Refusals the web branches on: 409 with `details.reason_code`
 `member_email_exists_in_tenant` or `support_staff_not_member`; 404 for a person
 or workspace outside the tenant, or an unknown role (`details.roles`); 403 for
 an administrative role asked by a non-Platform-Admin.
+
+`/api/v1/admin/member-grants`: a permission set given to a
+member of the caller's workspace for a time while someone is away; list, give,
+revoke. 409 `details.rule` when separation of duties refuses it, 404 for
+someone not a member here, 422 for a window past 90 days or already over.
 """
 
 from __future__ import annotations
 
+from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from dw_api.bootstrap import ApiContainer
 from dw_api.dependencies.auth import RequireAccessContext
@@ -27,6 +34,12 @@ from dw_api.dependencies.services import RequireContainer
 from dw_kernel.errors import InfrastructureError
 from dw_platform.application.cache import membership_cache_pattern
 from dw_platform.application.membership_admin import GrantMembership, RevokeMembership
+from dw_platform.application.membership_grants import (
+    GrantForATime,
+    MembershipGrantsService,
+    MembershipGrantView,
+    PersonRef,
+)
 from dw_platform.application.tenant_members import (
     InviteMember,
     SetMemberships,
@@ -37,6 +50,7 @@ from dw_platform.application.tenant_members import (
 
 router = APIRouter(prefix="/admin/members", tags=["admin"])
 invitations_router = APIRouter(prefix="/admin/invitations", tags=["admin"])
+grants_router = APIRouter(prefix="/admin/member-grants", tags=["admin"])
 
 
 class GrantMemberRequest(BaseModel):
@@ -246,3 +260,119 @@ async def invite_member(
         MemberRefView(user_id=ref.user_id, email=ref.email, display_name=ref.display_name),
         status_code=201,
     )
+
+
+# ---- permission sets for a time ---------------------------
+
+
+class GrantPersonView(BaseModel):
+    user_id: UUID
+    display_name: str
+
+
+class MemberGrantView(BaseModel):
+    id: UUID
+    grantee: GrantPersonView
+    permission_set_key: str
+    permission_set_name: str
+    valid_from: datetime
+    valid_until: datetime
+    # The person away, for the screen and the audit; grants nothing.
+    on_behalf_of: GrantPersonView | None
+    reason: str
+    granted_by: GrantPersonView | None
+    created_at: datetime
+    revoked_at: datetime | None
+    # At the server's time: not begun, in force, over, or revoked.
+    state: Literal["upcoming", "active", "ended", "revoked"]
+
+
+class GrantForATimeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: UUID
+    permission_set_key: str = Field(min_length=1, max_length=200)
+    valid_from: AwareDatetime
+    valid_until: AwareDatetime
+    reason: str = Field(min_length=1, max_length=500)
+    on_behalf_of: UUID | None = None
+
+
+class GrantRefView(BaseModel):
+    id: UUID
+
+
+def _grants(container: ApiContainer) -> MembershipGrantsService:
+    if container.membership_grants is None:
+        raise InfrastructureError("database is not configured")
+    return container.membership_grants
+
+
+def _grant_person(person: PersonRef | None) -> GrantPersonView | None:
+    if person is None:
+        return None
+    return GrantPersonView(user_id=person.user_id, display_name=person.display_name)
+
+
+def _grant_view(view: MembershipGrantView) -> MemberGrantView:
+    grant = view.grant
+    return MemberGrantView(
+        id=grant.id,
+        grantee=GrantPersonView(
+            user_id=grant.grantee.user_id, display_name=grant.grantee.display_name
+        ),
+        permission_set_key=grant.permission_set_key,
+        permission_set_name=grant.permission_set_name,
+        valid_from=grant.window.valid_from,
+        valid_until=grant.window.valid_until,
+        on_behalf_of=_grant_person(grant.on_behalf_of),
+        reason=grant.reason,
+        granted_by=_grant_person(grant.granted_by),
+        created_at=grant.created_at,
+        revoked_at=grant.revoked_at,
+        state=view.state,
+    )
+
+
+@grants_router.get("", response_model=list[MemberGrantView])
+async def list_member_grants(
+    context: RequireAccessContext, container: RequireContainer
+) -> list[MemberGrantView]:
+    """Every grant of the caller's workspace, newest first."""
+    return [_grant_view(view) for view in await _grants(container).list_grants(context)]
+
+
+@grants_router.post("", response_model=GrantRefView, status_code=201)
+async def grant_for_a_time(
+    body: GrantForATimeRequest,
+    context: RequireAccessContext,
+    container: RequireContainer,
+    idempotency: RequireIdempotency,
+) -> GrantRefView:
+    grant_id = await _grants(container).grant(
+        context,
+        GrantForATime(
+            user_id=body.user_id,
+            permission_set_key=body.permission_set_key,
+            valid_from=body.valid_from,
+            valid_until=body.valid_until,
+            reason=body.reason,
+            on_behalf_of=body.on_behalf_of,
+        ),
+    )
+    # The grantee's scopes change when it begins: drop the workspace's cached
+    # AccessContexts now; the TTL bounds how late a later start is seen.
+    await _drop_cached_contexts(container, context.tenant_id, [context.workspace_id])
+    return await idempotency.record(GrantRefView(id=grant_id), status_code=201)
+
+
+@grants_router.post("/{grant_id}/revoke", status_code=204)
+async def revoke_member_grant(
+    grant_id: UUID,
+    context: RequireAccessContext,
+    container: RequireContainer,
+    idempotency: RequireIdempotency,
+) -> None:
+    await _grants(container).revoke(context, grant_id)
+    await _drop_cached_contexts(container, context.tenant_id, [context.workspace_id])
+    await idempotency.record_no_content()

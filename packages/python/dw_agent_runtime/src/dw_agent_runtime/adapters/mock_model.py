@@ -32,6 +32,12 @@ class MockModelAdapter:
     def provider_name(self) -> str:
         return Provider.MOCK
 
+    @property
+    def reads_images(self) -> bool:
+        """Implements `ImageProviderAdapter`: a builder is handed the prompt
+        with its images (`RenderedPrompt.images`), so a test answers by them."""
+        return True
+
     def register_builder(self, prompt_id: str, version: str, builder: ResponseBuilder) -> None:
         self._builders[(prompt_id, version)] = builder
 

@@ -8,7 +8,10 @@ answer whichever door was used (failure-modes #5: a quota enforced on one door i
 a quota the other walks around).
 
 The plan comes from ``run_context``, which carries what the requester was
-entitled to when the turn started. Neither check is transactional, deliberately:
+entitled to when the turn started, unless ``plans`` is given: a background lane
+has no requester, so its context names no real plan and the tenant's own is read
+instead. Without that every call a lane made was refused as if the day were
+spent (KB51, 2026-12-28). Neither check is transactional, deliberately:
 counting is a read, and holding a lock across a whole start to make the count
 exact would serialise everything a tenant does. The slack is bounded by how much
 one tenant starts in the same instant — the difference between 200 and 203 a
@@ -17,6 +20,7 @@ day, not between 200 and unlimited.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -27,6 +31,8 @@ from dw_agent_runtime.contracts import RunContext
 from dw_agent_runtime.ports import RunAllowancePort
 from dw_kernel.errors import QuotaExceededError
 from dw_kernel.ports import UtcClock
+
+logger = logging.getLogger(__name__)
 
 
 class RunsStartedPort(Protocol):
@@ -41,6 +47,12 @@ class SpendTodayPort(Protocol):
     async def spend_today(self, tenant_id: uuid.UUID, day: date) -> Decimal: ...
 
 
+class TenantPlanPort(Protocol):
+    """The plan a tenant holds now; None when it holds none."""
+
+    async def plan_of(self, tenant_id: uuid.UUID) -> str | None: ...
+
+
 @dataclass(frozen=True)
 class DailyAllowance:
     """Refuses with ``QuotaExceededError`` once the tenant's plan has nothing
@@ -53,16 +65,36 @@ class DailyAllowance:
     # returns at once. Recording spend happens elsewhere either way.
     spend: SpendTodayPort | None
     clock: UtcClock
+    # Given where calls come from background lanes (the worker's one-call door).
+    plans: TenantPlanPort | None = None
 
     async def require(self, run_context: RunContext) -> None:
-        await self._require_runs(run_context)
-        await self._require_spend(run_context)
+        plan_id = run_context.plan_id
+        if self.plans is not None:
+            # A tenant without a plan is the unknown plan: refused, never the
+            # name its context happens to carry.
+            plan_id = await self.plans.plan_of(run_context.tenant_id) or ""
+        try:
+            await self._require_runs(run_context, plan_id)
+            await self._require_spend(run_context, plan_id)
+        except QuotaExceededError as refused:
+            # Said here because a lane takes a refusal as "no reading now" and
+            # goes on, so nothing else would tell it from a silent model.
+            logger.warning(
+                "daily allowance refused a call",
+                extra={
+                    "tenant_id": str(run_context.tenant_id),
+                    "worker_id": run_context.worker_id,
+                    **refused.details,
+                },
+            )
+            raise
 
-    async def _require_runs(self, run_context: RunContext) -> None:
+    async def _require_runs(self, run_context: RunContext, plan_id: str) -> None:
         day_start = (
             self.clock.now().astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
         )
-        limit = self.allowance.runs_per_day(run_context.plan_id)
+        limit = self.allowance.runs_per_day(plan_id)
         if limit is None:
             return
         used = await self.runs.started_since(run_context.tenant_id, day_start)
@@ -75,15 +107,15 @@ class DailyAllowance:
                 "quota": "runs_per_day",
                 "limit": str(limit),
                 "used": str(used),
-                "plan_id": run_context.plan_id,
+                "plan_id": plan_id,
                 "resets_at": (day_start + timedelta(days=1)).isoformat(),
             },
         )
 
-    async def _require_spend(self, run_context: RunContext) -> None:
+    async def _require_spend(self, run_context: RunContext, plan_id: str) -> None:
         if self.spend is None:
             return
-        limit = self.allowance.spend_usd_per_day(run_context.plan_id)
+        limit = self.allowance.spend_usd_per_day(plan_id)
         if limit is None:
             return
         today = self.clock.now().astimezone(UTC).date()
@@ -97,6 +129,6 @@ class DailyAllowance:
                 "quota": "spend_usd_per_day",
                 "limit": str(limit),
                 "used": str(spent),
-                "plan_id": run_context.plan_id,
+                "plan_id": plan_id,
             },
         )

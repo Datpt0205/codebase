@@ -159,7 +159,7 @@ async def test_org_admin_cannot_assign_an_administrative_set(
             )
         )
 
-    with pytest.raises(PermissionDeniedError, match="administrative"):
+    with pytest.raises(PermissionDeniedError, match="mới giao được"):
         await _service(app_engine).set_permission_sets(
             _admin(),
             SetPermissionSets(user_id=an, permission_set_keys=frozenset({"superpowers"})),

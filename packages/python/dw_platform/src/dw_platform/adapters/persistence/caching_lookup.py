@@ -42,6 +42,7 @@ def _serialize(access: MembershipAccess) -> str:
             "feature_flags": sorted(access.feature_flags),
             "record_visibility": access.record_visibility,
             "max_autonomy_level": access.max_autonomy_level,
+            "delegated_scopes": sorted(access.delegated_scopes),
             "visible_owners": (
                 None
                 if access.visible_owners is None
@@ -84,6 +85,7 @@ def _deserialize(raw: str) -> MembershipAccess | None:
             feature_flags=frozenset(data["feature_flags"]),
             record_visibility=data["record_visibility"],
             max_autonomy_level=data["max_autonomy_level"],
+            delegated_scopes=frozenset(data["delegated_scopes"]),
             visible_owners=(
                 None
                 if data["visible_owners"] is None

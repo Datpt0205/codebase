@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import sqlalchemy as sa
@@ -21,15 +23,20 @@ from dw_kernel.errors import ConflictError, DomainError, NotFoundError, Permissi
 from dw_kernel.ports import SystemClock, Uuid4Generator
 from dw_platform.adapters.persistence import tables
 from dw_platform.adapters.persistence.admin_console_repo import SqlAdminConsoleRepository
+from dw_platform.adapters.persistence.identity_provisioning import SqlIdentityBootstrap
+from dw_platform.adapters.persistence.membership_lookup import SqlMembershipLookup
+from dw_platform.adapters.persistence.scope_holders import SqlScopeHolders
 from dw_platform.application.access_context import AccessContext
 from dw_platform.application.admin_console import (
     AdminConsoleService,
     ArchiveWorkspace,
     CreateWorkspace,
     RenameWorkspace,
+    RestoreWorkspace,
     UpdateTenantSettings,
 )
 from dw_platform.application.authorization import ScopeAuthorizationService
+from dw_platform.application.identity import SERVICE_SUBJECT_PREFIX
 from dw_platform.testing.seed_env import seed_test_env
 
 pytestmark = pytest.mark.integration
@@ -117,6 +124,72 @@ async def test_workspace_create_list_rename_archive(app_engine: AsyncEngine) -> 
     assert after.archived is True  # archived, not deleted — the row survives
 
 
+async def test_an_archived_workspace_lets_nobody_in_and_is_nobodys_to_tell(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine
+) -> None:
+    """NT-02.09: every reader of a membership says so, not the page alone."""
+    svc, factory = _service(app_engine), async_sessionmaker(app_engine, expire_on_commit=False)
+    made = await svc.create_workspace(_admin(), CreateWorkspace(name="Tạm", slug="tam"))
+    async with migrator_engine.begin() as conn:
+        user_id, subject = (
+            await conn.execute(
+                sa.select(tables.users.c.id, tables.users.c.subject)
+                .join(tables.memberships, tables.memberships.c.user_id == tables.users.c.id)
+                .where(
+                    tables.memberships.c.workspace_id == ALPHA_WS,
+                    ~tables.users.c.subject.startswith(SERVICE_SUBJECT_PREFIX),
+                )
+                .limit(1)
+            )
+        ).one()
+        await conn.execute(
+            sa.insert(tables.memberships).values(
+                id=uuid.uuid4(),
+                tenant_id=ALPHA,
+                workspace_id=made.workspace_id,
+                user_id=user_id,
+                role_keys=["member"],
+                department="general",
+            )
+        )
+        scopes = await conn.scalar(
+            sa.select(tables.roles.c.scopes).where(tables.roles.c.key == "member")
+        )
+    lookup, holders = SqlMembershipLookup(factory), SqlScopeHolders(factory)
+    sign_in = SqlIdentityBootstrap(factory, ALPHA, ALPHA_WS)
+    person: Any = SimpleNamespace(subject=subject, issuer="test", email=None)
+
+    async def seen(workspace: uuid.UUID) -> tuple[bool, bool, bool, bool]:
+        me = await sign_in.bootstrap(person)
+        return (
+            await lookup.find_access(subject, "any", ALPHA, workspace) is not None,
+            await lookup.find_member_access(user_id, ALPHA, workspace) is not None,
+            user_id in await holders.holding(ALPHA, workspace, frozenset(scopes or ())),
+            workspace in {m.workspace_id for m in me.memberships},
+        )
+
+    assert await seen(made.workspace_id) == (True, True, True, True)
+    await svc.archive_workspace(_admin(), ArchiveWorkspace(workspace_id=made.workspace_id))
+    assert await seen(made.workspace_id) == (False, False, False, False)
+    # The others stay open.
+    assert await seen(ALPHA_WS) == (True, True, True, True)
+    # Brought back, its people are in it again with the rights they held; once.
+    await svc.restore_workspace(_admin(), RestoreWorkspace(workspace_id=made.workspace_id))
+    assert await seen(made.workspace_id) == (True, True, True, True)
+    with pytest.raises(NotFoundError):
+        await svc.restore_workspace(_admin(), RestoreWorkspace(workspace_id=made.workspace_id))
+
+
+async def test_the_workspace_an_admin_stands_in_is_never_archived(
+    app_engine: AsyncEngine,
+) -> None:
+    svc = _service(app_engine)
+    with pytest.raises(ConflictError):
+        await svc.archive_workspace(_admin(), ArchiveWorkspace(workspace_id=ALPHA_WS))
+    here = next(w for w in await svc.list_workspaces(_admin()) if w.workspace_id == ALPHA_WS)
+    assert here.archived is False
+
+
 async def test_a_slug_is_unique_within_the_tenant(app_engine: AsyncEngine) -> None:
     svc = _service(app_engine)
     await svc.create_workspace(_admin(), CreateWorkspace(name="Team A", slug="dup-team"))
@@ -145,6 +218,13 @@ async def test_workspaces_never_cross_tenants(
     assert alpha_ws.workspace_id in alpha_ids and beta_ws2.workspace_id not in alpha_ids
     assert beta_ws2.workspace_id in beta_ids and alpha_ws.workspace_id not in beta_ids
 
+    # Nor brings one of Alpha's back: it reads as absent too.
+    await svc.archive_workspace(_admin(), ArchiveWorkspace(workspace_id=alpha_ws.workspace_id))
+    with pytest.raises(NotFoundError):
+        await svc.restore_workspace(
+            beta_admin, RestoreWorkspace(workspace_id=alpha_ws.workspace_id)
+        )
+
     # Beta's admin cannot rename Alpha's workspace even by id — it reads as absent.
     with pytest.raises(NotFoundError):
         await svc.rename_workspace(
@@ -164,6 +244,10 @@ async def test_a_plain_member_cannot_manage_workspaces(app_engine: AsyncEngine) 
     )
     with pytest.raises(PermissionDeniedError):
         await svc.create_workspace(member, CreateWorkspace(name="Nope", slug="nope"))
+    with pytest.raises(PermissionDeniedError):
+        await svc.archive_workspace(member, ArchiveWorkspace(workspace_id=uuid.uuid4()))
+    with pytest.raises(PermissionDeniedError):
+        await svc.restore_workspace(member, RestoreWorkspace(workspace_id=uuid.uuid4()))
 
 
 async def test_roles_read_lists_the_catalog(app_engine: AsyncEngine) -> None:
@@ -171,7 +255,16 @@ async def test_roles_read_lists_the_catalog(app_engine: AsyncEngine) -> None:
     roles = {r.key: r for r in await svc.list_roles(_admin())}
     assert "org_admin" in roles
     assert "platform.members.write" in roles["org_admin"].scopes
-    assert "member" in roles and "knowledge.write" in roles["member"].scopes
+    assert "member" in roles and "knowledge.read" in roles["member"].scopes
+
+
+async def test_only_admins_and_heads_write_the_company_knowledge(app_engine: AsyncEngine) -> None:
+    """ "tri thức thì nên để admin và các trưởng bộ phận push".
+    `member` is implied by every role, so a `knowledge.write` left on it would
+    hand every case owner the upload (migrations c507e60f10d8, 2b5a9c3d77fa)."""
+    roles = await _service(app_engine).list_roles(_admin())
+    writers = {role.key for role in roles if "knowledge.write" in role.scopes}
+    assert writers == {"org_admin", "sales_head", "purchasing_head"}
 
 
 async def test_tenant_settings_get_and_update(app_engine: AsyncEngine) -> None:
@@ -265,7 +358,7 @@ async def test_changing_the_ceiling_is_on_the_audit_trail(
 async def test_an_unknown_level_is_refused_before_it_reaches_the_database(
     app_engine: AsyncEngine, ceiling_reset: None
 ) -> None:
-    with pytest.raises(DomainError, match="max_autonomy_level"):
+    with pytest.raises(DomainError, match="Mức tự chủ tối đa"):
         await _service(app_engine).update_tenant_settings(
             _admin(), UpdateTenantSettings(max_autonomy_level="A9")
         )

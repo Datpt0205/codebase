@@ -30,8 +30,11 @@ from dw_observability.telemetry import RecordingTelemetry
 from dw_platform.domain.outbox import OutboxBacklog, OutboxEvent
 from dw_worker.consumers.outbox import (
     EventHandler,
+    EventWaitsError,
     UndeliverableEventError,
     build_outbox_consumer,
+    retry_delay,
+    wait_delay,
 )
 
 pytestmark = pytest.mark.unit
@@ -54,6 +57,8 @@ class FakeDrain:
         self.claims: list[tuple[tuple[str, ...], int, int]] = []
         self.processed: list[uuid.UUID] = []
         self.failures: list[tuple[uuid.UUID, str]] = []
+        self.waits: list[tuple[uuid.UUID, str]] = []
+        self.retry_at: dict[uuid.UUID, datetime] = {}
 
     async def claim_batch(
         self, *, event_types: Sequence[str], limit: int, max_attempts: int
@@ -67,8 +72,16 @@ class FakeDrain:
     async def mark_processed(self, event_id: uuid.UUID) -> None:
         self.processed.append(event_id)
 
-    async def record_failure(self, event_id: uuid.UUID, *, error: str) -> None:
+    async def record_failure(self, event_id: uuid.UUID, *, error: str, retry_at: datetime) -> None:
         self.failures.append((event_id, error))
+        self.retry_at[event_id] = retry_at
+
+    async def record_wait(self, event_id: uuid.UUID, *, reason: str, retry_at: datetime) -> None:
+        self.waits.append((event_id, reason))
+        self.retry_at[event_id] = retry_at
+
+    async def exhausted(self, *, max_attempts: int, limit: int) -> list[OutboxEvent]:
+        raise NotImplementedError("not exercised by the dispatcher")
 
     async def backlog(self, *, event_types: Sequence[str], max_attempts: int) -> OutboxBacklog:
         remaining = [event for event in self.events if event.event_type in set(event_types)]
@@ -193,6 +206,35 @@ async def test_one_failing_event_does_not_stop_the_rest_of_the_batch() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_failed_event_waits_longer_after_each_attempt_before_its_next() -> None:
+    """2026-10-29: three attempts a second apart were spent by a reader
+    restarting; each failure now waits, doubling, before the next claim."""
+    first, third = event(), event()
+    first.attempts, third.attempts = 1, 3
+    drain = FakeDrain([first, third])
+
+    async def handle(_: OutboxEvent) -> str:
+        raise RuntimeError("reader down")
+
+    await consumer_over(drain, {HANDLED_TYPE: handle})()
+
+    assert drain.retry_at[first.id] == NOW + timedelta(seconds=30)
+    assert drain.retry_at[third.id] == NOW + timedelta(minutes=2)
+
+
+def test_the_wait_doubles_and_stops_at_fifteen_minutes() -> None:
+    assert [retry_delay(n).total_seconds() for n in (1, 2, 3, 4, 5, 6, 9)] == [
+        30,
+        60,
+        120,
+        240,
+        480,
+        900,
+        900,
+    ]
+
+
+@pytest.mark.asyncio
 async def test_backlog_gauges_report_what_the_batch_size_left_behind() -> None:
     """Ops hardening Phase 5: `batch_size=1` claims only one of two, so the
     gauge must report the one left over — not zero, and not two.
@@ -263,3 +305,27 @@ def test_the_dispatcher_still_owns_no_handlers_of_its_own() -> None:
 
     for gone in ("build_handlers", "build_account_created_handler"):
         assert not hasattr(module, gone), f"{gone} is back; the auto effect was deleted on purpose"
+
+
+@pytest.mark.asyncio
+async def test_an_event_that_waits_spends_no_attempt_and_any_other_failure_still_does() -> None:
+    waiting, broken = event(), event(OTHER_TYPE)
+    drain = FakeDrain([waiting, broken])
+
+    async def away(_: OutboxEvent) -> str:
+        raise EventWaitsError("the gateway is away")
+
+    async def fails(_: OutboxEvent) -> str:
+        raise OSError("boom")
+
+    await consumer_over(drain, {HANDLED_TYPE: away, OTHER_TYPE: fails})()
+
+    assert drain.waits == [(waiting.id, "waits: the gateway is away")]
+    assert [failed for failed, _ in drain.failures] == [broken.id]
+    assert drain.processed == []
+    assert drain.retry_at[waiting.id] == NOW + timedelta(seconds=30)
+
+
+def test_the_wait_grows_with_the_outage_and_is_bounded() -> None:
+    waited = [timedelta(0), timedelta(minutes=8), timedelta(hours=9), timedelta(minutes=-1)]
+    assert [wait_delay(w).total_seconds() for w in waited] == [30, 120, 300, 30]

@@ -8,6 +8,10 @@ that do are the periodic jobs - reaping and retention - where the poll interval
 would mean thousands of connections a day spent discovering that nothing is
 broken. Declaring it here rather than sleeping inside the consumer keeps the
 shutdown event the single thing that wakes every loop.
+
+A consumer may also name how long its tick may go without a sign of progress
+before the worker takes it for hung and restarts (`dw_worker.watchdog`); the
+rest get the default, which is far past the slowest healthy silence.
 """
 
 from __future__ import annotations
@@ -22,9 +26,29 @@ ConsumerFn = Callable[[], Awaitable[None]]
 class ConsumerRegistry:
     _consumers: dict[str, ConsumerFn] = field(default_factory=dict)
     _intervals: dict[str, float] = field(default_factory=dict)
+    _silences: dict[str, float] = field(default_factory=dict)
+    # The lanes reading what a person is waiting for: their model calls go
+    # before every other lane's in the model server's queue.
+    _intake: set[str] = field(default_factory=set)
+    # Run once before any lane: one that raises stops the worker starting
+    # (a stage version an open case is pinned to with no handler).
+    _start_checks: list[ConsumerFn] = field(default_factory=list)
+
+    def check_at_start(self, check: ConsumerFn) -> None:
+        self._start_checks.append(check)
+
+    async def run_start_checks(self) -> None:
+        for check in self._start_checks:
+            await check()
 
     def register(
-        self, name: str, consumer: ConsumerFn, *, interval_seconds: float | None = None
+        self,
+        name: str,
+        consumer: ConsumerFn,
+        *,
+        interval_seconds: float | None = None,
+        silence_seconds: float | None = None,
+        intake: bool = False,
     ) -> None:
         if not name.strip():
             raise ValueError("consumer name must not be blank")
@@ -32,7 +56,13 @@ class ConsumerRegistry:
             raise ValueError(f"consumer {name!r} is already registered")
         if interval_seconds is not None and interval_seconds <= 0:
             raise ValueError(f"consumer {name!r} interval must be positive")
+        if silence_seconds is not None and silence_seconds <= 0:
+            raise ValueError(f"consumer {name!r} silence limit must be positive")
         self._consumers[name] = consumer
+        if intake:
+            self._intake.add(name)
+        if silence_seconds is not None:
+            self._silences[name] = silence_seconds
         if interval_seconds is not None:
             self._intervals[name] = interval_seconds
 
@@ -42,3 +72,11 @@ class ConsumerRegistry:
     def interval_for(self, name: str, default: float) -> float:
         """This consumer's own cadence, or the worker's poll interval."""
         return self._intervals.get(name, default)
+
+    def silence_for(self, name: str, default: float) -> float:
+        """This consumer's own silence limit, or the worker's."""
+        return self._silences.get(name, default)
+
+    def is_intake(self, name: str) -> bool:
+        """Whether this lane reads what a person is waiting for."""
+        return name in self._intake

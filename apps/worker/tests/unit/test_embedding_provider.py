@@ -73,3 +73,44 @@ def test_the_api_and_the_worker_build_the_same_embedder_from_one_environment(
         worker.timeout,
     )
     assert api.model == profiles.resolve("gateway").embedding.model  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize(
+    ("embedding_url", "expected_url", "expected_key"),
+    [
+        # the model server serves no embeddings: bge-m3 on the stack's own server, and
+        # the model server's key never sent there.
+        ("http://model:11434/v1", "http://model:11434/v1", "onprem"),
+        # No server of its own: the chat server embeds, with its key.
+        ("", "http://dw-host:8080/v1", "strata-key"),
+    ],
+)
+def test_the_onprem_embedder_goes_where_the_embedding_server_is(
+    monkeypatch: pytest.MonkeyPatch, embedding_url: str, expected_url: str, expected_key: str
+) -> None:
+    """The site: chat on the model server on the host, embeddings in the VM.
+    The API and the worker must embed on the same server, or the question and
+    the chunks land in two vector spaces."""
+    from pathlib import Path
+
+    from dw_agent_runtime.model.profiles import ModelProfileRegistry
+    from dw_api.bootstrap.knowledge import build_embeddings as api_build_embeddings
+    from dw_api.settings import ApiSettings
+    from dw_knowledge.adapters.openai_embedding import OpenAICompatibleEmbeddingAdapter
+
+    monkeypatch.setenv("DW_API_EMBEDDING_PROVIDER", "openai_compatible")
+    monkeypatch.setenv("DW_WORKER_EMBEDDING_PROVIDER", "openai_compatible")
+    monkeypatch.setenv("DW_API_MODEL_PROFILE", "onprem")
+    monkeypatch.setenv("DW_WORKER_MODEL_PROFILE", "onprem")
+    monkeypatch.setenv("DW_ONPREM_MODEL_BASE_URL", "http://dw-host:8080/v1")
+    monkeypatch.setenv("DW_ONPREM_MODEL_API_KEY", "strata-key")
+    monkeypatch.setenv("DW_ONPREM_EMBEDDING_BASE_URL", embedding_url)
+    profiles = ModelProfileRegistry()
+    profiles.load_directory(Path(__file__).resolve().parents[4] / "configs" / "models")
+
+    api = api_build_embeddings(ApiSettings(), profiles)
+    worker = build_embeddings(WorkerSettings())
+
+    for adapter in (api, worker):
+        assert isinstance(adapter, OpenAICompatibleEmbeddingAdapter)
+        assert (adapter.base_url, adapter.api_key) == (expected_url, expected_key)

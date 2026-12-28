@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from dw_kernel.errors import UnsupportedMediaTypeError
 from dw_knowledge.ports import DocumentParserPort, ParsedDocument
 
 
@@ -26,4 +27,7 @@ class CompositeParser:
         for parser in self.parsers:
             if parser.supports(content_type, filename):
                 return await parser.parse(data, content_type, filename)
-        raise ValueError(f"no parser supports content_type={content_type!r} filename={filename!r}")
+        raise UnsupportedMediaTypeError(
+            "DW chưa đọc được loại tệp này.",
+            details={"content_type": content_type, "filename": filename},
+        )

@@ -23,17 +23,6 @@ dw-evals = { workspace = true }
 dw-api = { workspace = true }
 dw-docgen = { workspace = true }
 dw-worker = { workspace = true }
-# Docling (the worker's optional `parsers` extra) pulls torch, whose default
-# wheels bundle a multi-GB CUDA runtime. Document parsing runs fine on CPU, so
-# pin the CPU-only build: far smaller and faster to install, and the only
-# sensible default for a host with no GPU.
-torch = [{ index = "pytorch-cpu" }]
-torchvision = [{ index = "pytorch-cpu" }]
-
-[[tool.uv.index]]
-name = "pytorch-cpu"
-url = "https://download.pytorch.org/whl/cpu"
-explicit = true
 
 [dependency-groups]
 dev = [
@@ -163,6 +152,12 @@ mypy_path = [
 ]
 explicit_package_bases = true
 namespace_packages = true
+
+# pywebpush, py-vapid and http-ece ship no py.typed marker. Used in one place:
+# the Web Push sender (`dw_platform.adapters.web_push`), and its test.
+[[tool.mypy.overrides]]
+module = ["pywebpush", "pywebpush.*", "py_vapid", "py_vapid.*", "http_ece", "http_ece.*"]
+ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = ["*.tests.*", "tests.*"]

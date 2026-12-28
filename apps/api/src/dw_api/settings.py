@@ -2,12 +2,23 @@
 
 from __future__ import annotations
 
-from typing import Literal
+import uuid
+from typing import Literal, Self
 
-from pydantic import AliasChoices, Field, ValidationInfo, field_validator
+from pydantic import (
+    AliasChoices,
+    Field,
+    PrivateAttr,
+    SecretStr,
+    ValidationInfo,
+    field_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from dw_agent_runtime.model.profiles import DEFAULT_PROFILE_ID
 from dw_knowledge.contracts import DEFAULT_COLLECTION
+from dw_platform.adapters.web_push import PyWebPushSender, WebPushSwitch, web_push_sender
+from dw_platform.application.served_workspace import ServedWorkspace
 
 # Four profiles, two of them deployed.
 #
@@ -26,7 +37,11 @@ from dw_knowledge.contracts import DEFAULT_COLLECTION
 # environment later cannot silently reopen a hole.
 Profile = Literal["local", "test", "uat", "production"]
 DEPLOYED_PROFILES: frozenset[str] = frozenset({"uat", "production"})
-
+# The deployed profiles where the OpenAPI schema and its Swagger and ReDoc
+# pages may be switched on (`docs`, the team's UAT boxes,
+# the staging server and the staging server). Named by allowing, never by refusing "production": a
+# deployed profile added later refuses them too.
+DOCS_ALLOWED_DEPLOYED: frozenset[str] = frozenset({"uat"})
 AuthMode = Literal["dev", "oidc"]
 
 
@@ -40,6 +55,17 @@ class ApiSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="DW_API_", extra="ignore", populate_by_name=True)
 
     profile: Profile = "local"
+    # The OpenAPI schema and its Swagger and ReDoc pages on a deployed profile
+    # (`DW_API_DOCS`): off unless a site turns it on, and a
+    # deployed profile outside `DOCS_ALLOWED_DEPLOYED` (production, the
+    # site) refuses to start with it on. Local and test always serve them.
+    docs: bool = False
+    # The mail sandbox's SMTP ("host:port") and API URL (`DW_API_TEST_MAIL_*`): set only by the dev
+    # and staging stacks' Mailpit
+    # overlay, which the customer site never runs; the "Gửi thư thử" page exists
+    # only where both are set, and production refuses to start with them.
+    test_mail_smtp: str | None = None
+    test_mail_api: str | None = None
     host: str = "0.0.0.0"  # nosec B104  # containerized API must bind all interfaces
     port: int = Field(default=8000, ge=1, le=65535)
     database_url: str | None = None
@@ -84,6 +110,22 @@ class ApiSettings(BaseSettings):
     oidc_jwks_url: str | None = Field(
         default=None, validation_alias=AliasChoices("DW_API_OIDC_JWKS_URL", "OIDC_JWKS_URL")
     )
+    # Sign-in accounts an Org Admin creates from the members screen
+    # (`member_accounts.py`): Keycloak as the API reaches it, and the realm's
+    # `dw-accounts` client. Without a secret the feature answers 503 and the
+    # screen says why; it never falls back to anything else.
+    accounts_admin_url: str | None = Field(
+        default=None, validation_alias=AliasChoices("DW_API_ACCOUNTS_ADMIN_URL")
+    )
+    accounts_realm: str = Field(
+        default="dw", validation_alias=AliasChoices("DW_API_ACCOUNTS_REALM")
+    )
+    accounts_client_id: str = Field(
+        default="dw-accounts", validation_alias=AliasChoices("DW_API_ACCOUNTS_CLIENT_ID")
+    )
+    accounts_client_secret: SecretStr = Field(
+        default=SecretStr(""), validation_alias=AliasChoices("DW_API_ACCOUNTS_CLIENT_SECRET")
+    )
 
     # --- first-login provisioning ---
     default_tenant_id: str = Field(
@@ -104,6 +146,32 @@ class ApiSettings(BaseSettings):
         validation_alias=AliasChoices("DW_API_AUTO_PROVISION_MEMBERSHIP"),
     )
 
+    # --- the (tenant, workspace) this deployment serves ---
+    # Outside a deployed profile: the pair named here, else the first-login
+    # tenant and workspace above, where the demo personas live. Deployed, the
+    # database's binding decides (`platform.served_workspace`, set on
+    # /platform); a pair still named here is recorded there once, and loses to
+    # the binding after that.
+    served_tenant_id: str | None = Field(
+        default=None, validation_alias=AliasChoices("DW_TENANT_ID", "DW_API_TENANT_ID")
+    )
+    served_workspace_id: str | None = Field(
+        default=None, validation_alias=AliasChoices("DW_WORKSPACE_ID", "DW_API_WORKSPACE_ID")
+    )
+
+    @field_validator("served_tenant_id", "served_workspace_id", mode="before")
+    @classmethod
+    def _served_scope_blank_is_unset(cls, value: object) -> object:
+        # Compose passes an unset variable as "" (`${VAR:-}`): no tenant named.
+        return None if value == "" else value
+
+    # Whether the worker can transcribe a recording uploaded to "Tri thức": any
+    # value for yes, never the worker's key itself. The upload door refuses a
+    # kind of file nothing here reads.
+    knowledge_transcription: str = Field(
+        default="", validation_alias=AliasChoices("DW_KNOWLEDGE_TRANSCRIPTION")
+    )
+
     # --- artifact storage (MinIO/S3) ---
     s3_endpoint_url: str | None = Field(
         default=None, validation_alias=AliasChoices("DW_API_S3_ENDPOINT_URL", "S3_ENDPOINT_URL")
@@ -121,11 +189,6 @@ class ApiSettings(BaseSettings):
         # assignment, hence the allow.
         validation_alias=AliasChoices("DW_API_S3_BUCKET", "S3_BUCKET_ARTIFACTS"),  # gitleaks:allow
     )
-    # Platform attachments (feedback screenshots) live in a bucket of their own,
-    # so their reads and retention never mix with knowledge artifacts.
-    feedback_bucket: str = Field(
-        default="feedback", validation_alias=AliasChoices("DW_API_FEEDBACK_BUCKET")
-    )
 
     # --- vector store ---
     qdrant_url: str | None = Field(
@@ -135,8 +198,9 @@ class ApiSettings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("DW_API_QDRANT_API_KEY", "QDRANT_API_KEY"),
     )
-    # Fixed at collection-creation time, so moving to another embedding model
-    # means naming a new collection and reindexing into it, never editing this.
+    # An alias over a collection named by its embedding model: moving to
+    # another model is a rebuild that moves the alias
+    # (scripts/knowledge_reindex.py), never an edit of this.
     qdrant_collection: str = Field(
         default=DEFAULT_COLLECTION,
         validation_alias=AliasChoices("DW_API_QDRANT_COLLECTION", "QDRANT_COLLECTION"),
@@ -150,7 +214,7 @@ class ApiSettings(BaseSettings):
         default="hash", validation_alias=AliasChoices("DW_API_EMBEDDING_PROVIDER")
     )
     # "none" (vector order, the default) | "cohere_compatible" (a hosted
-    # `POST {base_url}/rerank` API, e.g. the FPT Cloud AI Marketplace).
+    # `POST {base_url}/rerank` API, e.g. hosted marketplaces).
     rerank_provider: str = Field(
         default="none", validation_alias=AliasChoices("DW_API_RERANK_PROVIDER")
     )
@@ -171,7 +235,7 @@ class ApiSettings(BaseSettings):
 
     # --- model provider ---
     model_profile: str = Field(
-        default="balanced",
+        default=DEFAULT_PROFILE_ID,
         validation_alias=AliasChoices("DW_API_MODEL_PROFILE", "DW_MODEL_PROFILE_ID"),
     )
     model_provider: str = Field(
@@ -186,6 +250,60 @@ class ApiSettings(BaseSettings):
     openai_structured_mode: str = Field(
         default="json_schema",
         validation_alias=AliasChoices("DW_API_OPENAI_STRUCTURED_MODE"),
+    )
+    # A model server this deployment runs itself (provider ``onprem``): the
+    # `onprem` profile's routes, which the worker's document readings run on. Unset
+    # means no such server; a step that needs it degrades to a person.
+    onprem_model_base_url: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("DW_API_ONPREM_MODEL_BASE_URL", "DW_ONPREM_MODEL_BASE_URL"),
+    )
+    onprem_model_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("DW_API_ONPREM_MODEL_API_KEY", "DW_ONPREM_MODEL_API_KEY"),
+    )
+    # A decision model's System One endpoint, which scores a reading whose
+    # server gives no token probabilities (`dw_agent_runtime.model.decision`).
+    # Unset: none, and such a reading carries no confidences.
+    decision_base_url: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("DW_API_DECISION_BASE_URL", "DW_DECISION_BASE_URL"),
+    )
+    decision_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("DW_API_DECISION_API_KEY", "DW_DECISION_API_KEY"),
+    )
+    decision_model: str = Field(
+        default="nvidia-nemotron-3.5-decision-8b",
+        min_length=1,
+        validation_alias=AliasChoices("DW_API_DECISION_MODEL", "DW_DECISION_MODEL"),
+    )
+    # The name that server serves its model under, where it is not the
+    # `onprem` profile's (a test machine running a smaller file of the same
+    # model). Unset: the profile's.
+    # Compose forwards it unset as "", read as unset (`model_provider_config`).
+    onprem_model_name: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("DW_API_ONPREM_MODEL_NAME", "DW_ONPREM_MODEL_NAME"),
+    )
+    # The requests that server answers at once (the model server's `--parallel`), for the
+    # queue every process's calls to it wait in, held in `redis_url`
+    # (`dw_agent_runtime.model.slots`). Keep equal to the server's own.
+    onprem_model_slots: int = Field(
+        default=1,
+        ge=1,
+        le=64,
+        validation_alias=AliasChoices("DW_API_ONPREM_MODEL_SLOTS", "DW_ONPREM_MODEL_SLOTS"),
+    )
+    # Where the `onprem` profile's embedding route goes when the chat server
+    # serves no embeddings (the model server answers /v1/embeddings 403, 2026-11-16).
+    # Unset: the chat server embeds too. Set: this server, with no key (the
+    # key above is the chat server's, and an in-stack embedder asks for none).
+    onprem_embedding_base_url: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "DW_API_ONPREM_EMBEDDING_BASE_URL", "DW_ONPREM_EMBEDDING_BASE_URL"
+        ),
     )
     # Responses-API strict structured output. On by default because /responses
     # validates the schema either way: a Pydantic model with a defaulted field
@@ -208,20 +326,27 @@ class ApiSettings(BaseSettings):
         validation_alias=AliasChoices("DW_API_OUTBOUND_ALLOWED_HOSTS"),
     )
 
-    # --- task connector ---
-    # "none" (nothing integrated) | "mock" (test placeholder).
-    task_connector: str = Field(
-        default="mock",
-        validation_alias=AliasChoices("DW_API_TASK_CONNECTOR", "DW_TASK_CONNECTOR"),
+    # --- web push ---
+    # On: a person may turn pushes on from their profile, and the worker
+    # pushes their reminders to the phone. The VAPID private key comes from
+    # the deployment's secrets only (never the repository); the API derives
+    # the public key the browser subscribes with from it, the worker signs
+    # with it, so one value serves both. The subject is who runs the
+    # deployment (``mailto:`` or ``https:``), as the push services ask. A
+    # deployed profile with pushes on refuses to start without both. Unset,
+    # pushes are on where the private key is set and off where it is not; `true`/`false` decide
+    # whatever the key.
+    web_push_enabled: WebPushSwitch = Field(
+        default=None, validation_alias=AliasChoices("DW_WEB_PUSH_ENABLED")
     )
+    web_push_vapid_private_key: SecretStr = Field(
+        default=SecretStr(""), validation_alias=AliasChoices("DW_WEB_PUSH_VAPID_PRIVATE_KEY")
+    )
+    web_push_subject: str = Field(default="", validation_alias=AliasChoices("DW_WEB_PUSH_SUBJECT"))
 
-    approval_reminder_seconds: int = Field(
-        default=5,
-        ge=1,
-        le=604800,
-        validation_alias=AliasChoices(
-            "DW_API_APPROVAL_REMINDER_SECONDS", "DW_APPROVAL_REMINDER_SECONDS"
-        ),
+    public_web_url: str = Field(
+        default="http://localhost:3000",
+        validation_alias=AliasChoices("DW_API_PUBLIC_WEB_URL", "DW_PUBLIC_WEB_URL"),
     )
 
     # --- observability (Langfuse optional behind configuration) ---
@@ -258,6 +383,45 @@ class ApiSettings(BaseSettings):
         """True for profiles real people sign into (``uat``, ``production``)."""
         return self.profile in DEPLOYED_PROFILES
 
+    # The served pair once resolved at startup (`serving`); until then the
+    # settings' own (`named_scope`).
+    _served: tuple[uuid.UUID, uuid.UUID] | None = PrivateAttr(default=None)
+    _resolved: bool = PrivateAttr(default=False)
+
+    def served_scope(self) -> tuple[uuid.UUID, uuid.UUID] | None:
+        """The one (tenant, workspace) this deployment serves, or None.
+
+        The pair resolved at startup where `serving` gave one (deployed, the
+        database's binding); otherwise the settings' own pair
+        (`named_scope`)."""
+        if self._resolved:
+            return self._served
+        return self.named_scope()
+
+    def serving(self, served: ServedWorkspace | None) -> Self:
+        """A copy of these settings for a process serving ``served``. A context
+        whose connection is pinned to one company compares the two in its own
+        wiring, and stays unconnected where they differ (fail closed)."""
+        copy = self.model_copy()
+        copy._served = None if served is None else served.pair()
+        copy._resolved = True
+        return copy
+
+    def named_scope(self) -> tuple[uuid.UUID, uuid.UUID] | None:
+        """The pair these settings name, or None.
+
+        Named explicitly, it is that pair in any profile. Unnamed, a deployed
+        profile has none, and local/test fall back to the first-login tenant
+        and workspace, where the demo personas live.
+        """
+        if self.served_tenant_id is not None:
+            if self.served_workspace_id is None:
+                raise RuntimeError("DW_TENANT_ID needs DW_WORKSPACE_ID beside it")
+            return uuid.UUID(self.served_tenant_id), uuid.UUID(self.served_workspace_id)
+        if self.is_deployed:
+            return None
+        return uuid.UUID(self.default_tenant_id), uuid.UUID(self.default_workspace_id)
+
     def outbound_allow_private(self) -> bool:
         """Local/test may call localhost providers; a deployed profile never does."""
         return not self.is_deployed
@@ -269,24 +433,43 @@ class ApiSettings(BaseSettings):
             )
         return self.database_url
 
+    def web_push_sender(self) -> PyWebPushSender | None:
+        """The push sender this deployment configures, or None where pushes
+        are off (`dw_platform.adapters.web_push.web_push_sender`)."""
+        return web_push_sender(
+            enabled=self.web_push_enabled,
+            private_key=self.web_push_vapid_private_key.get_secret_value(),
+            subject=self.web_push_subject,
+            deployed=self.is_deployed,
+        )
+
     def validate_for_profile(self) -> None:
         """Fail fast on configurations that must never reach a deployed profile."""
+        # Pushes on with no key: refused when deployed, off when local.
+        self.web_push_sender()
         if self.is_deployed:
             if self.auth_mode == "dev":
                 raise RuntimeError(f"dev auth mode is forbidden in the {self.profile} profile")
+            if self.docs and self.profile not in DOCS_ALLOWED_DEPLOYED:
+                # A list of every route is a map for a scan (on the team's UAT boxes only, never at
+                # the customer site).
+                raise RuntimeError(
+                    f"DW_API_DOCS is forbidden in the {self.profile} profile:"
+                    " the API's schema and Swagger are never served there"
+                )
+            if self.test_mail_smtp and self.profile not in DOCS_ALLOWED_DEPLOYED:
+                # Mail written by anyone as anyone (the team's
+                # boxes only; the customer site's mail is the people's own flows).
+                raise RuntimeError(
+                    f"DW_API_TEST_MAIL_SMTP is forbidden in the {self.profile} profile:"
+                    " the mail sandbox runs on the team's dev and staging stacks only"
+                )
             if not self.oidc_issuer_url:
                 raise RuntimeError(f"an OIDC issuer is required in the {self.profile} profile")
             self.require_database_url()
             if self.model_provider == "mock":
                 raise RuntimeError(
                     f"the mock model provider is forbidden in the {self.profile} profile"
-                )
-            # `mock` is a test placeholder; `none` (no external task system
-            # wired) is a legitimate deployed choice.
-            if self.task_connector == "mock":
-                raise RuntimeError(
-                    f"the mock task connector is forbidden in the {self.profile} profile — "
-                    "use 'none' if no external task system is integrated"
                 )
             if self.embedding_provider == "hash":
                 raise RuntimeError(
@@ -302,8 +485,8 @@ class ApiSettings(BaseSettings):
                 raise RuntimeError(
                     f"CORS origins must be listed explicitly in the {self.profile} profile"
                 )
-            # Real people sign in here (ADR 0009): a token, a cookie or a
-            # cross-origin response over plain http is readable on the path.
+            # Real people sign in here (ADR 0009-hosting-on-three-hostnames-behind-caddy): a token,
+            # a cookie or a cross-origin response over plain http is readable on the path.
             # The issuer is the URL the browser logs in through, so it must be
             # the TLS host too; the JWKS fetch stays internal and is not checked.
             plain = [
@@ -319,6 +502,17 @@ class ApiSettings(BaseSettings):
                     f"{', '.join(dict.fromkeys(plain))} must start with https:// "
                     f"in the {self.profile} profile"
                 )
+            # The client it unlocks can reset any password in the realm, and
+            # Keycloak's token endpoint is on the internet behind Caddy. Compose
+            # hands Keycloak the same value, so refusing it here refuses both.
+            secret = self.accounts_client_secret.get_secret_value()
+            if secret and (len(secret) < 32 or secret.startswith("change-me")):
+                raise RuntimeError(
+                    "DW_API_ACCOUNTS_CLIENT_SECRET must be 32+ random characters, not the "
+                    f".env.example value, in the {self.profile} profile"
+                )
+        # Fails at startup, not on the first request.
+        self.named_scope()
         if self.auth_mode == "oidc" and not self.oidc_issuer_url:
             raise RuntimeError("auth_mode=oidc requires DW_API_OIDC_ISSUER_URL")
         if self.langfuse_enabled and not (
@@ -328,5 +522,3 @@ class ApiSettings(BaseSettings):
                 "LANGFUSE_ENABLED requires LANGFUSE_HOST, LANGFUSE_PUBLIC_KEY "
                 "and LANGFUSE_SECRET_KEY"
             )
-        if self.task_connector not in ("none", "mock"):
-            raise RuntimeError("DW_TASK_CONNECTOR must be 'none' or 'mock'")

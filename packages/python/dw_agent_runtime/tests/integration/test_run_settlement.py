@@ -46,14 +46,15 @@ pytestmark = pytest.mark.integration
 
 
 def _sees(context: AccessContext) -> ApprovalAudience:
-    """What `context` may see of the approvals (ADR 0004), as the API asks it."""
+    """What `context` may see of the approvals
+    (ADR 0004-approval-decider-stamped-as-required-scope), as the API asks it."""
     return ApprovalAudience.of(context, ScopeAuthorizationService())
 
 
-# The shipped threshold (`configs/policies/worker_runs@1.0.0.yaml`). Stated
+# The shipped threshold (`configs/policies/worker_runs@1.1.0.yaml`). Stated
 # rather than loaded: these tests never age a row, so the number only has
 # to be a number.
-STALE_AFTER_SECONDS_LOCAL = 3600
+STALE_AFTER_SECONDS_LOCAL = 900
 
 BOOM = "nhà cung cấp mô hình từ chối"
 
@@ -64,7 +65,7 @@ async def _recorded_actions(uow: Any, workspace_id: uuid.UUID) -> list[str]:
         PageRequest(limit=50, after=None, query=PageQuery(key="test.audit")),
         workspace_id=workspace_id,
     )
-    return [event.action for event in page.items]
+    return [entry.event.action for entry in page.items]
 
 
 def build_exploding_graph() -> StateGraph:  # type: ignore[type-arg]

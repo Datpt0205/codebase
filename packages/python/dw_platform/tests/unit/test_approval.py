@@ -63,7 +63,7 @@ def test_double_decision_conflicts() -> None:
         outcome=DecisionOutcome.APPROVED,
         decided_at=NOW,
     )
-    with pytest.raises(ConflictError, match="already decided"):
+    with pytest.raises(ConflictError, match="đã có người quyết định"):
         request.decide(
             decision_id=uuid.uuid4(),
             decided_by=UserId(uuid.uuid4()),

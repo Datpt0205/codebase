@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import httpx
 import pytest
+from pydantic import SecretStr
 
 from dw_api.bootstrap import build_container
 from dw_api.main import create_app
@@ -25,7 +26,7 @@ def make_app(auth_mode: str = "dev"):
     return create_app(build_container(settings))
 
 
-def deployed_settings(profile: str = "production", task_connector: str = "none") -> ApiSettings:
+def deployed_settings(profile: str = "production") -> ApiSettings:
     """Settings that otherwise satisfy a deployed profile, so a test can
     exercise one guard at a time.
 
@@ -44,14 +45,13 @@ def deployed_settings(profile: str = "production", task_connector: str = "none")
         embedding_provider="openai_compatible",
         qdrant_url="https://qdrant.example:6333",
         cors_origins=["https://app.example.com"],
-        task_connector=task_connector,
         database_url="postgresql+asyncpg://u:p@db/dw",
         rate_limit_per_minute=0,
     )
 
 
-def prod_settings(task_connector: str = "none") -> ApiSettings:
-    return deployed_settings(task_connector=task_connector)
+def prod_settings() -> ApiSettings:
+    return deployed_settings()
 
 
 async def _get(app, path: str) -> httpx.Response:
@@ -80,7 +80,7 @@ async def test_session_issues_verifiable_token_with_context() -> None:
     assert response.status_code == 200
     session = response.json()
     assert session["display_name"] == "Nguyễn Văn An"
-    assert session["tenant_name"] == "Công ty Alpha"
+    assert session["tenant_name"] == "FDX"
     claims = await DevTokenVerifier(DEV_SECRET).verify(session["token"])
     assert claims.subject == "dev|an.nguyen"
 
@@ -105,22 +105,16 @@ async def test_sample_data_endpoints_available_under_oidc() -> None:
     assert response.status_code == 200
 
 
-def test_none_connector_is_allowed_in_production() -> None:
-    # The blocker for turning prod to profile=production: 'none' (no external
-    # task system wired) is a legitimate production choice.
-    prod_settings(task_connector="none").validate_for_profile()
-
-
-def test_mock_connector_is_still_forbidden_in_production() -> None:
-    with pytest.raises(RuntimeError, match="mock task connector is forbidden"):
-        prod_settings(task_connector="mock").validate_for_profile()
+def test_the_deployed_settings_pass_in_production() -> None:
+    prod_settings().validate_for_profile()
 
 
 def test_uat_is_held_to_the_same_rules_as_production() -> None:
     """UAT carries real people's data; the difference is blast radius, not rigour."""
     deployed_settings(profile="uat").validate_for_profile()
-    with pytest.raises(RuntimeError, match="mock task connector is forbidden"):
-        deployed_settings(profile="uat", task_connector="mock").validate_for_profile()
+    mock_model = deployed_settings(profile="uat").model_copy(update={"model_provider": "mock"})
+    with pytest.raises(RuntimeError, match="mock model provider is forbidden"):
+        mock_model.validate_for_profile()
 
 
 async def test_the_schema_stays_available_off_production() -> None:
@@ -146,7 +140,8 @@ async def test_the_schema_stays_available_off_production() -> None:
 def test_a_deployed_profile_refuses_a_url_that_is_not_https(
     profile: str, field: str, value: object, named: str
 ) -> None:
-    """ADR 0009: a deployment people sign into is reached over TLS only."""
+    """ADR 0009-hosting-on-three-hostnames-behind-caddy: a deployment people sign into is reached
+    over TLS only."""
     settings = deployed_settings(profile=profile).model_copy(update={field: value})
     with pytest.raises(RuntimeError, match=named):
         settings.validate_for_profile()
@@ -159,3 +154,57 @@ def test_local_does_not_ask_for_https() -> None:
         oidc_issuer_url="http://localhost:28686/realms/dw",
         cors_origins=["http://localhost:3200"],
     ).validate_for_profile()
+
+
+@pytest.mark.parametrize("profile", ["uat", "production"])
+@pytest.mark.parametrize(
+    "secret",
+    ["too-short", "change-me-dw-accounts-client-secret-32", "change-me" + "x" * 40],
+)
+def test_a_deployed_profile_refuses_a_guessable_accounts_secret(profile: str, secret: str) -> None:
+    """The dw-accounts client can reset any password in the realm, and compose
+    hands Keycloak the same value: the .env.example one must never reach a
+    deployment, nor anything short."""
+    settings = deployed_settings(profile=profile).model_copy(
+        update={"accounts_client_secret": SecretStr(secret)}
+    )
+    with pytest.raises(RuntimeError, match="DW_API_ACCOUNTS_CLIENT_SECRET"):
+        settings.validate_for_profile()
+
+
+def test_a_deployed_profile_takes_a_random_accounts_secret_or_none() -> None:
+    deployed_settings(profile="production").validate_for_profile()  # unset: feature off
+    deployed_settings(profile="production").model_copy(
+        update={"accounts_client_secret": SecretStr("q" * 8 + "Zx81-random-enough-for-a-test-0")}
+    ).validate_for_profile()
+
+
+# ------------------------- Swagger on the team's UAT boxes --
+
+
+def test_swagger_is_served_on_a_uat_box_whose_site_turns_it_on_and_nowhere_else_deployed() -> None:
+    from dw_api.main import docs_hidden
+
+    uat = deployed_settings(profile="uat")
+    assert docs_hidden(uat)
+    assert not docs_hidden(uat.model_copy(update={"docs": True}))
+    assert docs_hidden(deployed_settings(profile="production"))
+    assert not docs_hidden(ApiSettings(profile="test"))
+    uat.model_copy(update={"docs": True}).validate_for_profile()
+
+
+def test_production_refuses_to_start_with_swagger_on() -> None:
+    with pytest.raises(RuntimeError, match="DW_API_DOCS is forbidden in the production profile"):
+        deployed_settings(profile="production").model_copy(
+            update={"docs": True}
+        ).validate_for_profile()
+
+
+def test_the_plant_compose_pins_swagger_off() -> None:
+    from pathlib import Path
+
+    import yaml
+
+    repo = Path(__file__).resolve().parents[4]
+    prod = yaml.safe_load((repo / "infra/compose/docker-compose.prod.yml").read_text("utf-8"))
+    assert prod["services"]["api"]["environment"]["DW_API_DOCS"] == "false"

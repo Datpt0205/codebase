@@ -11,23 +11,18 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, File, Form, Query, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from dw_api.dependencies.auth import RequireAccessContext
 from dw_api.dependencies.services import RequireContainer
-from dw_kernel.errors import (
-    DomainError,
-    InfrastructureError,
-    NotFoundError,
-    PermissionDeniedError,
-)
+from dw_kernel.errors import DomainError, InfrastructureError, NotFoundError
 from dw_kernel.pagination import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, Page, PageQuery, page_request
+from dw_knowledge.gateway import GLOBAL_PUBLISH_SCOPE
 from dw_knowledge.ingest_jobs import EnqueueIngestCommand
 
 # Documents up to this size are accepted for ingestion (raw bytes staged to
 # object storage). Larger files should use a pre-signed multipart flow (future).
 _MAX_UPLOAD_BYTES = 50 * 1024 * 1024
-_PLATFORM_ADMIN_ROLE = "platform_admin"
 
 
 class KnowledgeDocumentView(BaseModel):
@@ -113,40 +108,61 @@ async def upload_document(
     source_version: str = Form("1"),
     scope: str = Form("tenant"),
 ) -> IngestJobView:
-    if container.ingest_job_store is None or container.object_storage is None:
+    if (
+        container.ingest_job_store is None
+        or container.object_storage is None
+        or container.knowledge_files is None
+    ):
         raise InfrastructureError("knowledge ingestion is not configured")
     await container.authorization.require(
         context=context, action="knowledge.write", resource_type="knowledge_document"
     )
-    # Publishing a GLOBAL (cross-tenant legal) document is a platform-admin act:
-    # a tenant member must not seed content every other tenant can read.
+    # A GLOBAL document is read by every tenant of the deployment: a tenant
+    # member must not seed it. Asked for the scope the job queue stamps and the
+    # gateway checks (`knowledge.publish_global`, held by `platform_admin`
+    # since c507e60f10d8), before anything is staged.
     if scope not in ("tenant", "global"):
         raise DomainError("scope must be 'tenant' or 'global'")
-    if scope == "global" and _PLATFORM_ADMIN_ROLE not in context.roles:
-        raise PermissionDeniedError("publishing a global document requires platform_admin")
+    if scope == "global":
+        await container.authorization.require(
+            context=context, action=GLOBAL_PUBLISH_SCOPE, resource_type="knowledge_document"
+        )
+    filename = file.filename or "document"
+    # Before anything is staged: a file nothing here reads would wait, fail and
+    # tell its uploader nothing they could act on.
+    container.knowledge_files.require_accepted(filename)
+    content_type = file.content_type or "application/octet-stream"
+    # Built before anything is staged: the command refuses what the columns would
+    # (a classification off the clearance ladder, CHECK 0d8f03566652), and a
+    # refusal after put_object would leave the bytes behind and answer 500.
+    try:
+        command = EnqueueIngestCommand(
+            title=title,
+            filename=filename,
+            content_type=content_type,
+            domain=domain,
+            classification=classification,
+            source_version=source_version,
+            scope=scope,
+        )
+    except ValidationError as exc:
+        # Where and why, without the refused value (`input`), as the 422 handler does.
+        reasons = "; ".join(
+            f"{'.'.join(map(str, error['loc']))}: {error['msg']}" for error in exc.errors()
+        )
+        raise DomainError(reasons) from None
 
     data = await file.read()
     if not data:
-        raise DomainError("uploaded file is empty")
+        raise DomainError("Tệp không có nội dung.")
     if len(data) > _MAX_UPLOAD_BYTES:
-        raise DomainError(f"file exceeds {_MAX_UPLOAD_BYTES} bytes")
+        raise DomainError(f"Tệp lớn hơn {_MAX_UPLOAD_BYTES // 1024**2} MB.")
 
-    filename = file.filename or "document"
-    content_type = file.content_type or "application/octet-stream"
     job_id = container.ingest_job_store.id_generator.new_uuid()
     # Stage the raw bytes; the worker reads them back by storage_key to parse.
     storage_key = f"{context.tenant_id}/{context.workspace_id}/uploads/{job_id}/{filename}"
     await container.object_storage.put_object(storage_key, data, content_type)
 
-    command = EnqueueIngestCommand(
-        title=title,
-        filename=filename,
-        content_type=content_type,
-        domain=domain,
-        classification=classification,
-        source_version=source_version,
-        scope=scope,
-    )
     # Reuse the pre-generated id so the staged object and the job line up.
     created = await container.ingest_job_store.enqueue(
         command, context, storage_key=storage_key, job_id=job_id

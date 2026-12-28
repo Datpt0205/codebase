@@ -62,3 +62,15 @@ async def test_entitlement_unknown_plan_fails_closed() -> None:
     service = PlanEntitlementService(DEFAULT_PLANS)
     with pytest.raises(EntitlementDeniedError):
         await service.require_feature(make_context(plan_id="ghost"), "knowledge_search")
+
+
+def test_a_known_plan_without_a_run_quota_has_no_limit_and_an_unknown_one_none() -> None:
+    service = PlanEntitlementService(DEFAULT_PLANS)
+
+    assert service.runs_per_day("unlimited") is None
+    assert service.runs_per_day("professional") == 200
+    # Fail closed: a plan the catalogue does not know runs nothing.
+    assert service.runs_per_day("ghost") == 0
+    # The spend ceiling is untouched: no plan sets one, an unknown one is 0.
+    assert service.spend_usd_per_day("unlimited") is None
+    assert service.spend_usd_per_day("ghost") == 0

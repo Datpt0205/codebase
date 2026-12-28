@@ -64,6 +64,9 @@ roles = sa.Table(
     sa.Column("key", sa.Text, primary_key=True),
     sa.Column("name", sa.Text, nullable=False),
     sa.Column("scopes", JSONB, nullable=False, server_default=sa.text("'[]'::jsonb")),
+    # Whether an admin's role picker offers it (93533350e5b9); what a
+    # membership may hold is not this column's question.
+    sa.Column("assignable", sa.Boolean, nullable=False, server_default=sa.true()),
 )
 
 # Additive scope bundles (ADR-001 Phase 3): a versioned catalog, like roles, that
@@ -155,6 +158,14 @@ approval_requests = sa.Table(
     sa.Column("version", sa.Integer, nullable=False, server_default="1"),
     # Its shape is checked by `ck_approval_requests_required_scope` (36dabf47619c).
     sa.Column("required_scope", sa.Text, nullable=True),
+    # Whose turn it is (9852f730859e): never the requester
+    # (`ck_approval_requests_nominee_not_requester`); SET NULL with its user.
+    sa.Column(
+        "nominee_id",
+        UUID(as_uuid=True),
+        sa.ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    ),
 )
 
 approval_decisions = sa.Table(
@@ -170,9 +181,11 @@ approval_decisions = sa.Table(
     sa.Column("outcome", sa.Text, nullable=False),
     sa.Column("comment", sa.Text, nullable=False, server_default=""),
     sa.Column("decided_at", sa.TIMESTAMP(timezone=True), nullable=False),
-    # Where the decision came from: `web` (CHECK, migration e399be8c0a2d, also
-    # admits `zalo` for decisions made before the chat channel was removed).
+    # Where the decision came from (CHECK, migration e399be8c0a2d): `web`; `zalo`
+    # only on a row decided before the chat channel was removed.
     sa.Column("channel", sa.Text, nullable=False, server_default="web"),
+    # What the decision's run resumes with.
+    sa.Column("resume_input", JSONB(none_as_null=True), nullable=True),
 )
 
 audit_events = sa.Table(
@@ -192,51 +205,6 @@ audit_events = sa.Table(
     sa.Column("occurred_at", sa.TIMESTAMP(timezone=True), nullable=False),
 )
 
-feedback = sa.Table(
-    "feedback",
-    metadata,
-    sa.Column("id", UUID(as_uuid=True), primary_key=True),
-    sa.Column("tenant_id", UUID(as_uuid=True), nullable=False),
-    sa.Column("workspace_id", UUID(as_uuid=True), nullable=False),
-    sa.Column("author_id", UUID(as_uuid=True), nullable=False),
-    sa.Column("category", sa.Text, nullable=False),
-    sa.Column("message", sa.Text, nullable=False),
-    # Spec 003 US5: which part of the app, sent from which page, and what the
-    # person would do about it. Nullable because rows predate the columns.
-    sa.Column("module", sa.Text, nullable=True),
-    sa.Column("page_path", sa.Text, nullable=True),
-    sa.Column("suggestion", sa.Text, nullable=True),
-    sa.Column(
-        "created_at",
-        sa.TIMESTAMP(timezone=True),
-        nullable=False,
-        server_default=sa.text("now()"),
-    ),
-)
-
-feedback_attachments = sa.Table(
-    "feedback_attachments",
-    metadata,
-    sa.Column("id", UUID(as_uuid=True), primary_key=True),
-    sa.Column("tenant_id", UUID(as_uuid=True), nullable=False),
-    sa.Column("workspace_id", UUID(as_uuid=True), nullable=False),
-    sa.Column(
-        "feedback_id",
-        UUID(as_uuid=True),
-        sa.ForeignKey("feedback.id", ondelete="CASCADE"),
-        nullable=False,
-    ),
-    sa.Column("object_key", sa.Text, nullable=False),
-    sa.Column("content_type", sa.Text, nullable=False),
-    sa.Column("size_bytes", sa.Integer, nullable=False),
-    sa.Column(
-        "created_at",
-        sa.TIMESTAMP(timezone=True),
-        nullable=False,
-        server_default=sa.text("now()"),
-    ),
-)
-
 outbox_events = sa.Table(
     "outbox_events",
     metadata,
@@ -254,6 +222,8 @@ outbox_events = sa.Table(
     sa.Column("processed_at", sa.TIMESTAMP(timezone=True), nullable=True),
     sa.Column("attempts", sa.Integer, nullable=False, server_default="0"),
     sa.Column("last_error", sa.Text, nullable=True),
+    # When a failed event may be claimed again (`8607c7876b2e`).
+    sa.Column("next_attempt_at", sa.TIMESTAMP(timezone=True), nullable=True),
 )
 
 # Replay cache for mutating HTTP requests that carry an `Idempotency-Key`
@@ -292,6 +262,39 @@ platform_operators = sa.Table(
     sa.Column("created_by", UUID(as_uuid=True), nullable=True),
     sa.Column(
         "created_at",
+        sa.TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=sa.text("now()"),
+    ),
+)
+
+# The one-time setup code that makes the first Platform Operator. Identity plane like
+# `platform_operators`: one row at most,
+# written by the migrator, locked and deleted by the provisioner's claim.
+setup_code = sa.Table(
+    "setup_code",
+    metadata,
+    sa.Column("id", sa.SmallInteger, primary_key=True, server_default=sa.text("1")),
+    sa.Column("code_hash", sa.Text, nullable=False),
+    sa.Column(
+        "created_at",
+        sa.TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=sa.text("now()"),
+    ),
+)
+
+# The company this deployment serves: one
+# row at most, read by every process at startup, set by the provisioner.
+served_workspace = sa.Table(
+    "served_workspace",
+    metadata,
+    sa.Column("id", sa.SmallInteger, primary_key=True, server_default=sa.text("1")),
+    sa.Column("tenant_id", UUID(as_uuid=True), nullable=False),
+    sa.Column("workspace_id", UUID(as_uuid=True), nullable=False),
+    sa.Column("set_by", UUID(as_uuid=True), nullable=True),
+    sa.Column(
+        "set_at",
         sa.TIMESTAMP(timezone=True),
         nullable=False,
         server_default=sa.text("now()"),
@@ -355,6 +358,38 @@ policy_overrides = sa.Table(
     ),
 )
 
+# A tenant's own versions of a context's rules, proposed and decided (moved from `sales` by the ADR
+# 0013 lift, rows kept). Narrowed by
+# tenant only: a version applies to the whole tenant.
+rule_versions = sa.Table(
+    "rule_versions",
+    metadata,
+    sa.Column("id", UUID(as_uuid=True), primary_key=True),
+    sa.Column("tenant_id", UUID(as_uuid=True), sa.ForeignKey("tenants.id"), nullable=False),
+    sa.Column("workspace_id", UUID(as_uuid=True), sa.ForeignKey("workspaces.id"), nullable=False),
+    sa.Column("key", sa.Text, nullable=False),
+    sa.Column("version", sa.Text, nullable=False),
+    sa.Column("document", JSONB, nullable=False),
+    sa.Column("status", sa.Text, nullable=False),
+    sa.Column("proposed_by", UUID(as_uuid=True), nullable=False),
+    sa.Column("proposed_at", sa.TIMESTAMP(timezone=True), nullable=False),
+    sa.Column("decided_by", UUID(as_uuid=True)),
+    sa.Column("decided_at", sa.TIMESTAMP(timezone=True)),
+    sa.Column("comment", sa.Text),
+    # The approval the proposal waits on, of the same tenant and workspace
+    # (`fk_rule_versions_approval_requests`); null when applied directly.
+    sa.Column("approval_id", UUID(as_uuid=True)),
+    sa.Column("applied_directly", sa.Boolean, nullable=False, server_default=sa.false()),
+    # Decided by its replay, not an approval (8ddfa7cd7329).
+    sa.Column("awaits_replay", sa.Boolean, nullable=False, server_default=sa.false()),
+    sa.Column(
+        "created_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
+    ),
+    sa.Column(
+        "updated_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
+    ),
+)
+
 # Separation of duties (migrations b9862fa13a80, 6b26771e549d). The rules are a
 # platform catalogue the application reads; the membership trigger enforces
 # them. A waiver is one tenant's recorded decision to lift a waivable rule.
@@ -388,7 +423,30 @@ sod_waivers = sa.Table(
     sa.Column("confirm_reason", sa.Text, nullable=True),
 )
 
-# One person's in-app inbox (migration 855ae928c3fa). RLS narrows reads and
+# A permission set given to a member for a time while someone is away. Read by date where scopes
+# resolve
+# (`membership_lookup.granted_set_keys`); changed once, by revoking.
+membership_grants = sa.Table(
+    "membership_grants",
+    metadata,
+    sa.Column("id", UUID(as_uuid=True), primary_key=True),
+    sa.Column("tenant_id", UUID(as_uuid=True), sa.ForeignKey("tenants.id"), nullable=False),
+    sa.Column("workspace_id", UUID(as_uuid=True), sa.ForeignKey("workspaces.id"), nullable=False),
+    sa.Column("user_id", UUID(as_uuid=True), nullable=False),
+    sa.Column("permission_set_key", sa.Text, sa.ForeignKey("permission_sets.key"), nullable=False),
+    sa.Column("valid_from", sa.TIMESTAMP(timezone=True), nullable=False),
+    sa.Column("valid_until", sa.TIMESTAMP(timezone=True), nullable=False),
+    sa.Column("on_behalf_of", UUID(as_uuid=True), nullable=True),
+    sa.Column("reason", sa.Text, nullable=False),
+    sa.Column("granted_by", UUID(as_uuid=True), nullable=False),
+    sa.Column(
+        "created_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
+    ),
+    sa.Column("revoked_at", sa.TIMESTAMP(timezone=True), nullable=True),
+    sa.Column("revoked_by", UUID(as_uuid=True), nullable=True),
+)
+
+# One person's in-app inbox. RLS narrows reads and
 # updates to rows addressed to the bound principal.
 notifications = sa.Table(
     "notifications",
@@ -407,6 +465,97 @@ notifications = sa.Table(
     sa.Column("read_at", sa.TIMESTAMP(timezone=True), nullable=True),
 )
 
+# A device a member turned pushes on from, in one workspace.
+# Rows are created only by `platform.save_push_subscription`; the application
+# reads and deletes a person's own.
+push_subscriptions = sa.Table(
+    "push_subscriptions",
+    metadata,
+    sa.Column("id", UUID(as_uuid=True), primary_key=True),
+    sa.Column("tenant_id", UUID(as_uuid=True), sa.ForeignKey("tenants.id"), nullable=False),
+    sa.Column("workspace_id", UUID(as_uuid=True), sa.ForeignKey("workspaces.id"), nullable=False),
+    sa.Column("user_id", UUID(as_uuid=True), sa.ForeignKey("users.id"), nullable=False),
+    sa.Column("endpoint", sa.Text, nullable=False),
+    sa.Column("p256dh", sa.Text, nullable=False),
+    sa.Column("auth", sa.Text, nullable=False),
+    sa.Column("created_at", sa.TIMESTAMP(timezone=True), nullable=False),
+    sa.Column("updated_at", sa.TIMESTAMP(timezone=True), nullable=False),
+)
+
+# A person's choice of which kinds of notice push, per workspace. No row: on.
+notification_preferences = sa.Table(
+    "notification_preferences",
+    metadata,
+    sa.Column("tenant_id", UUID(as_uuid=True), sa.ForeignKey("tenants.id"), primary_key=True),
+    sa.Column("workspace_id", UUID(as_uuid=True), sa.ForeignKey("workspaces.id"), primary_key=True),
+    sa.Column("user_id", UUID(as_uuid=True), sa.ForeignKey("users.id"), primary_key=True),
+    sa.Column("kind", sa.Text, primary_key=True),
+    sa.Column("push", sa.Boolean, nullable=False),
+    sa.Column("created_at", sa.TIMESTAMP(timezone=True), nullable=False),
+    sa.Column("updated_at", sa.TIMESTAMP(timezone=True), nullable=False),
+)
+
+# A person's daily quiet time for pushes, per workspace (same migration).
+notification_quiet_hours = sa.Table(
+    "notification_quiet_hours",
+    metadata,
+    sa.Column("tenant_id", UUID(as_uuid=True), sa.ForeignKey("tenants.id"), primary_key=True),
+    sa.Column("workspace_id", UUID(as_uuid=True), sa.ForeignKey("workspaces.id"), primary_key=True),
+    sa.Column("user_id", UUID(as_uuid=True), sa.ForeignKey("users.id"), primary_key=True),
+    sa.Column("starts", sa.Time, nullable=False),
+    sa.Column("ends", sa.Time, nullable=False),
+    sa.Column("time_zone", sa.Text, nullable=False),
+    sa.Column("created_at", sa.TIMESTAMP(timezone=True), nullable=False),
+    sa.Column("updated_at", sa.TIMESTAMP(timezone=True), nullable=False),
+)
+
+# The signature a person's mail ends with when a DW sends it from their
+# mailbox, per workspace. No row:
+# none.
+mail_signatures = sa.Table(
+    "mail_signatures",
+    metadata,
+    sa.Column("tenant_id", UUID(as_uuid=True), sa.ForeignKey("tenants.id"), primary_key=True),
+    sa.Column("workspace_id", UUID(as_uuid=True), sa.ForeignKey("workspaces.id"), primary_key=True),
+    sa.Column("user_id", UUID(as_uuid=True), sa.ForeignKey("users.id"), primary_key=True),
+    sa.Column("signature", sa.Text, nullable=False),
+    sa.Column("created_at", sa.TIMESTAMP(timezone=True), nullable=False),
+    sa.Column("updated_at", sa.TIMESTAMP(timezone=True), nullable=False),
+)
+
+# A notification on its way out to a person's devices, `web_push` (migrations
+# 5a25154e0296 and 19a366484422, ADR 0006-provider-neutral-channel-delivery-outbox).
+# Rows are created only by `platform.deliver_notification`; the application
+# updates the delivery's own state and nothing else.
+channel_deliveries = sa.Table(
+    "channel_deliveries",
+    metadata,
+    sa.Column("id", UUID(as_uuid=True), primary_key=True),
+    sa.Column("tenant_id", UUID(as_uuid=True), sa.ForeignKey("tenants.id"), nullable=False),
+    sa.Column("workspace_id", UUID(as_uuid=True), sa.ForeignKey("workspaces.id"), nullable=False),
+    sa.Column("recipient_user_id", UUID(as_uuid=True), sa.ForeignKey("users.id"), nullable=False),
+    sa.Column("channel", sa.Text, nullable=False),
+    sa.Column("source_key", sa.Text, nullable=False),
+    sa.Column("title", sa.Text, nullable=False),
+    sa.Column("link", sa.Text, nullable=True),
+    sa.Column("status", sa.Text, nullable=False, server_default="pending"),
+    sa.Column("attempts", sa.Integer, nullable=False, server_default=sa.text("0")),
+    sa.Column(
+        "next_attempt_at",
+        sa.TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=sa.text("now()"),
+    ),
+    sa.Column("external_message_id", sa.Text, nullable=True),
+    sa.Column("last_error", sa.Text, nullable=True),
+    sa.Column(
+        "created_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
+    ),
+    sa.Column(
+        "updated_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
+    ),
+)
+
 # Who may be assigned a support grant (migration af8ee878b4ab, ADR 0024).
 # Identity plane like `platform_operators`: no tenant, written by the provisioner.
 support_staff = sa.Table(
@@ -420,7 +569,7 @@ support_staff = sa.Table(
     ),
 )
 
-# A customer-granted support access (migration af8ee878b4ab). The status and
+# A customer-granted support access. The status and
 # step columns move only forward, by `platform.guard_support_grant()`; `code`
 # is assigned by that trigger.
 support_grants = sa.Table(
@@ -454,6 +603,51 @@ support_grants = sa.Table(
     sa.Column("expires_at", sa.TIMESTAMP(timezone=True), nullable=True),
     sa.Column("revoked_by", UUID(as_uuid=True), sa.ForeignKey("users.id"), nullable=True),
     sa.Column("revoked_at", sa.TIMESTAMP(timezone=True), nullable=True),
+)
+
+# What the `mail_folder_watch` lane knows of each person's mail folder, narrowed by tenant and
+# workspace.
+mail_folder_watch = sa.Table(
+    "mail_folder_watch",
+    metadata,
+    sa.Column("tenant_id", UUID(as_uuid=True), sa.ForeignKey("tenants.id"), primary_key=True),
+    sa.Column("workspace_id", UUID(as_uuid=True), sa.ForeignKey("workspaces.id"), primary_key=True),
+    sa.Column("folder", sa.Text, primary_key=True),
+    sa.Column("first_seen_at", sa.TIMESTAMP(timezone=True), nullable=False),
+    sa.Column("last_file_at", sa.TIMESTAMP(timezone=True), nullable=True),
+    sa.Column("quiet_since", sa.TIMESTAMP(timezone=True), nullable=True),
+    sa.Column("told_at", sa.TIMESTAMP(timezone=True), nullable=True),
+    # Whether the person's outbound folder is connected (597d29cfbcec); NULL where the worker has
+    # no outbox share.
+    sa.Column("outbox_connected", sa.Boolean, nullable=True),
+    sa.Column(
+        "created_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
+    ),
+    sa.Column(
+        "updated_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
+    ),
+)
+
+# Who the `approval_followups` lane told of a pending approval, and when: append-only, narrowed by
+# tenant
+# and workspace.
+approval_notices = sa.Table(
+    "approval_notices",
+    metadata,
+    sa.Column("tenant_id", UUID(as_uuid=True), sa.ForeignKey("tenants.id"), primary_key=True),
+    sa.Column("workspace_id", UUID(as_uuid=True), sa.ForeignKey("workspaces.id"), nullable=False),
+    sa.Column(
+        "approval_id",
+        UUID(as_uuid=True),
+        sa.ForeignKey("approval_requests.id"),
+        primary_key=True,
+    ),
+    sa.Column("stage", sa.Text, primary_key=True),
+    sa.Column("recipient_id", UUID(as_uuid=True), sa.ForeignKey("users.id"), primary_key=True),
+    sa.Column("told_at", sa.TIMESTAMP(timezone=True), nullable=False),
+    sa.Column(
+        "created_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
+    ),
 )
 
 # Tables whose rows belong to exactly one tenant → RLS enabled + forced.

@@ -122,7 +122,7 @@ async def test_a_cycle_is_refused(app_engine: AsyncEngine, migrator_engine: Asyn
     giang = await _uid(migrator_engine, "dev|giang.do")
     svc = _service(app_engine)
 
-    with pytest.raises(DomainError, match="cycle"):
+    with pytest.raises(DomainError, match="đang báo cáo"):
         await svc.set_manager(_ctx(giang), SetManager(user_id=giang, manager_user_id=an))
 
 

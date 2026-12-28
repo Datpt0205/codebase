@@ -19,6 +19,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # Import name -> distribution name for third-party packages we use.
 IMPORT_TO_DIST = {
+    "openpyxl": "openpyxl",
+    "pywebpush": "pywebpush",
+    "py_vapid": "py-vapid",
+    "cryptography": "cryptography",
     "pydantic": "pydantic",
     "pydantic_settings": "pydantic-settings",
     "fastapi": "fastapi",

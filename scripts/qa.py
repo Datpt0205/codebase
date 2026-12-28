@@ -168,7 +168,7 @@ SUITES: dict[str, Suite] = {
         Suite(
             "eval-slice",
             (
-                "uv run python scripts/run_evals.py --dataset evals/datasets/platform@1.2.0.json"
+                "uv run python scripts/run_evals.py --dataset evals/datasets/platform@1.3.0.json"
                 ' | tee "$QA_OUT/evals.txt"',
             ),
             "the platform dataset: injection, cross-tenant, missing evidence",

@@ -1,5 +1,5 @@
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -8,10 +8,15 @@ import pytest
 from dw_agent_runtime.adapters.run_store import RunRecord, RunStatus
 from dw_agent_runtime.approval_flow import (
     DECIDED_ACTION,
+    RESUME_RECOVERED_ACTION,
+    ApprovalDecisionGuard,
+    ApprovalDecisionStamp,
     ApproveAndResumeService,
-    DecisionGuard,
+    DecidedRun,
+    ProposedDecision,
 )
 from dw_agent_runtime.contracts import RunContext
+from dw_agent_runtime.ports import RunNotWaitingError
 from dw_kernel.autonomy import AutonomyLevel
 from dw_kernel.errors import ConflictError, NotFoundError, PermissionDeniedError
 from dw_kernel.ids import TenantId, UserId, WorkspaceId
@@ -20,7 +25,7 @@ from dw_platform.application.access_context import AccessContext
 from dw_platform.application.authorization import ApprovalAudience, ScopeAuthorizationService
 from dw_platform.application.ports import PlatformUnitOfWork
 from dw_platform.domain.approval import ApprovalDecision, ApprovalRequest, ApprovalStatus
-from dw_platform.domain.audit import AuditEvent
+from dw_platform.domain.audit import AuditEvent, system_actor
 from dw_platform.domain.outbox import OutboxEvent
 
 pytestmark = pytest.mark.unit
@@ -34,7 +39,7 @@ WORKSPACE = uuid.UUID(int=101)
 @dataclass
 class FakeApprovalRepo:
     """Honours the port: another workspace's request is not found, nor one the
-    audience may not see (ADR 0004)."""
+    audience may not see (ADR 0004-approval-decider-stamped-as-required-scope)."""
 
     request: ApprovalRequest
     decisions: list[ApprovalDecision] = field(default_factory=list)
@@ -53,6 +58,13 @@ class FakeApprovalRepo:
 
     async def add_decision(self, decision: ApprovalDecision) -> None:
         self.decisions.append(decision)
+
+    async def latest_decision(
+        self, request_id: uuid.UUID, *, workspace_id: uuid.UUID, audience: ApprovalAudience
+    ) -> ApprovalDecision | None:
+        if await self.get(request_id, workspace_id=workspace_id, audience=audience) is None:
+            return None
+        return self.decisions[-1] if self.decisions else None
 
 
 @dataclass
@@ -145,6 +157,7 @@ class FakeRunStore:
             toolset_version="1.0.0",
             policy_version="1.0.0",
             memory_policy_version="1.0.0",
+            model_profile="balanced",
             autonomy_level=REQUESTER_AUTONOMY,
             approval_policy_version="1.0.0",
             input={},
@@ -169,6 +182,7 @@ class FakeRunner:
     resumed: list[uuid.UUID] = field(default_factory=list)
     contexts: list[RunContext] = field(default_factory=list)
     payloads: list[dict[str, Any]] = field(default_factory=list)
+    raises: Exception | None = None
 
     def hosts(self, *, worker_id: str, worker_version: str, graph_version: str) -> bool:
         self.asked.append((worker_id, worker_version, graph_version))
@@ -180,6 +194,13 @@ class FakeRunner:
         self.resumed.append(run_id)
         self.contexts.append(run_context)
         self.payloads.append(resume_payload)
+        if self.raises is not None:
+            raise self.raises
+
+
+# A strict request names its makers (`ApprovalRequest.makers` fails closed on
+# a payload without the key); an empty list is the requester alone.
+NO_OTHER_MAKERS: dict[str, Any] = {"makers": []}
 
 
 def make_request(
@@ -207,7 +228,7 @@ def make_service(
     run_status: RunStatus = RunStatus.WAITING_APPROVAL,
     run_workspace: uuid.UUID = WORKSPACE,
     outbox: FakeOutbox | None = None,
-    guards: dict[str, DecisionGuard] | None = None,
+    guards: dict[str, ApprovalDecisionGuard] | None = None,
     audit: FakeAudit | None = None,
 ) -> ApproveAndResumeService:
     resolved = repo or FakeApprovalRepo(request=request)
@@ -255,19 +276,25 @@ async def decide(
 
 
 async def test_strict_type_rejects_self_approval() -> None:
-    service = make_service(make_request("sales_chat.email_send"), frozenset({"sales_chat."}))
-    with pytest.raises(ConflictError, match="separation of duties"):
+    service = make_service(
+        make_request("sales_chat.email_send", payload=NO_OTHER_MAKERS), frozenset({"sales_chat."})
+    )
+    with pytest.raises(ConflictError, match="tách nhiệm"):
         await decide(service, REQUESTER, "ok")
 
 
 async def test_strict_type_requires_a_comment() -> None:
-    service = make_service(make_request("sales_chat.email_send"), frozenset({"sales_chat."}))
-    with pytest.raises(ConflictError, match="review comment"):
+    service = make_service(
+        make_request("sales_chat.email_send", payload=NO_OTHER_MAKERS), frozenset({"sales_chat."})
+    )
+    with pytest.raises(ConflictError, match="cần ghi lý do"):
         await decide(service, APPROVER, "   ")
 
 
 async def test_strict_type_accepts_another_approver_with_a_comment() -> None:
-    service = make_service(make_request("sales_chat.email_send"), frozenset({"sales_chat."}))
+    service = make_service(
+        make_request("sales_chat.email_send", payload=NO_OTHER_MAKERS), frozenset({"sales_chat."})
+    )
     request = await decide(service, APPROVER, "đã kiểm tra nội dung")
     assert request.status.value == "approved"
 
@@ -318,7 +345,7 @@ async def test_a_run_no_longer_waiting_records_nothing() -> None:
         request, frozenset(), runner=runner, repo=repo, run_status=RunStatus.FAILED
     )
 
-    with pytest.raises(ConflictError, match="not waiting for approval"):
+    with pytest.raises(ConflictError, match="không còn chờ duyệt"):
         await decide(service, APPROVER, "")
 
     assert request.status.value == "pending"
@@ -432,7 +459,7 @@ async def test_another_workspaces_approval_is_not_found_and_nothing_moves() -> N
         plan_id="professional",
     )
 
-    with pytest.raises(NotFoundError, match="approval request not found"):
+    with pytest.raises(NotFoundError, match="Không tìm thấy yêu cầu duyệt này"):
         await _decide_as(service, elsewhere, approve=True)
 
     assert request.status is ApprovalStatus.PENDING
@@ -530,9 +557,9 @@ async def _decide_as(
 
 @pytest.mark.parametrize("approve", [True, False], ids=["approve", "reject"])
 async def test_the_decide_right_alone_does_not_find_a_stamped_request(approve: bool) -> None:
-    """ADR 0004: `approvals.decide` is necessary, and for a stamped request not
-    sufficient; since the amendment of 2026-10-07 who may not decide it and did
-    not ask for it does not find it either. Not found before anything is
+    """ADR 0004-approval-decider-stamped-as-required-scope: `approvals.decide` is necessary, and for
+    a stamped request not sufficient; since the amendment of 2026-10-07 who may not decide it and
+    did not ask for it does not find it either. Not found before anything is
     written and before the run is looked at."""
     request = make_stamped_request(BOARD_SCOPE)
     repo = FakeApprovalRepo(request=request)
@@ -631,9 +658,9 @@ def platform_admin(principal: uuid.UUID, *extra_scopes: str) -> AccessContext:
 
 @pytest.mark.parametrize("approve", [True, False], ids=["approve", "reject"])
 async def test_platform_admin_does_not_find_a_stamped_request(approve: bool) -> None:
-    """ADR 0004 (2026-10-06): a platform operator is not the business's board. The
-    admin rule still grants `approvals.decide`; the stamp needs the scope itself,
-    and since the amendment of 2026-10-07 who may not decide a stamped request
+    """ADR 0004-approval-decider-stamped-as-required-scope: a platform operator is not
+    the business's board. The admin rule still grants `approvals.decide`; the stamp needs the scope
+    itself, and since the amendment of 2026-10-07 who may not decide a stamped request
     does not find it. Nothing written, the run not looked at."""
     request = make_stamped_request(BOARD_SCOPE)
     repo = FakeApprovalRepo(request=request)
@@ -661,7 +688,7 @@ async def test_platform_admin_does_not_pass_the_stamp_on_their_own_request() -> 
     with pytest.raises(PermissionDeniedError) as refused:
         await _decide_as(service, platform_admin(REQUESTER), approve=True)
 
-    assert refused.value.message == "action not permitted"
+    assert refused.value.message == "Tài khoản của bạn chưa được cấp quyền cho việc này."
     assert refused.value.details == {
         "action": BOARD_SCOPE,
         "resource_type": "approval_request",
@@ -729,7 +756,8 @@ def test_may_decide_answers_as_decide_does(
 
 
 async def test_the_requester_withdraws_a_stamped_request_without_the_scope() -> None:
-    """Taking back your own request is not deciding it (ADR 0004), stamped or not."""
+    """Taking back your own request is not deciding it
+    (ADR 0004-approval-decider-stamped-as-required-scope), stamped or not."""
     request = make_stamped_request(BOARD_SCOPE)
     runner = FakeRunner(hosted=True)
     service = make_service(request, frozenset(), runner=runner)
@@ -760,6 +788,154 @@ async def test_a_bystander_without_the_right_cannot_reject_someone_elses() -> No
             context=context_without_the_right(APPROVER),
             authorization=ScopeAuthorizationService(),
         )
+
+
+# ------------------------------- a context's stamp and makers, on the platform rule --
+
+MAKER = uuid.UUID(int=3)
+_SALES_QUOTE_DECIDER = ("approvals.decide", "sales.quote.approve")
+_SALES_CHECKER = ("approvals.decide", "sales.order.cross_check")
+
+
+def stamped(
+    approval_type: str, *, scope: str, makers: tuple[uuid.UUID, ...] = ()
+) -> ApprovalRequest:
+    request = make_request(approval_type, run_id=RUN_ID)
+    request.required_scope = scope
+    request.payload = {"makers": [str(m) for m in makers]}
+    return request
+
+
+def holding(principal: uuid.UUID, *scopes: str) -> AccessContext:
+    return AccessContext(
+        tenant_id=uuid.UUID(int=100),
+        workspace_id=uuid.UUID(int=101),
+        principal_id=principal,
+        roles=frozenset({"member"}),
+        scopes=frozenset(scopes),
+        plan_id="professional",
+    )
+
+
+async def _decide_with(
+    service: ApproveAndResumeService, context: AccessContext, **extra: Any
+) -> ApprovalRequest:
+    return await service.decide(
+        approval_id=uuid.UUID(int=10),
+        approve=True,
+        comment="đã xem",
+        context=context,
+        authorization=ScopeAuthorizationService(),
+        **extra,
+    )
+
+
+@pytest.mark.parametrize(
+    "scopes", [("approvals.decide",), ("sales.quote.approve",)], ids=["decide", "stamp"]
+)
+async def test_a_sales_quote_needs_approvals_decide_and_its_stamp(scopes: tuple[str, ...]) -> None:
+    """A Sales quote is decided with `approvals.decide` AND `sales.quote.approve`
+    (docs/adr/0011 here): the platform's approver authority
+    alone (a manager, `approver_boost`) decides nothing there, and the stamp
+    alone no longer stands in for it. Either alone does not even find it."""
+    request = stamped("sales.quote", scope="sales.quote.approve")
+    runner = FakeRunner(hosted=True)
+    service = make_service(request, frozenset({"sales."}), runner=runner)
+
+    with pytest.raises(NotFoundError):
+        await _decide_with(service, holding(APPROVER, *scopes))
+    assert request.status is ApprovalStatus.PENDING and runner.resumed == []
+
+    decided = await _decide_with(service, holding(APPROVER, *_SALES_QUOTE_DECIDER))
+    assert decided.status is ApprovalStatus.APPROVED
+
+
+async def test_every_maker_the_request_names_is_refused_not_only_the_requester() -> None:
+    request = stamped("sales.order.cross_check", scope="sales.order.cross_check", makers=(MAKER,))
+    service = make_service(request, frozenset({"sales."}), runner=FakeRunner(hosted=True))
+
+    for maker in (REQUESTER, MAKER):
+        with pytest.raises(ConflictError, match="tách nhiệm") as refused:
+            await _decide_with(service, holding(maker, *_SALES_CHECKER))
+        assert refused.value.details["rule"] == "maker_checker"
+    assert request.status is ApprovalStatus.PENDING
+
+    decided = await _decide_with(service, holding(APPROVER, *_SALES_CHECKER))
+    assert decided.status is ApprovalStatus.APPROVED
+
+
+async def test_unreadable_makers_fail_closed() -> None:
+    request = stamped("sales.quote", scope="sales.quote.approve")
+    request.payload["makers"] = "not a list"
+    service = make_service(request, frozenset({"sales."}), runner=FakeRunner(hosted=True))
+
+    with pytest.raises(ConflictError, match="makers"):
+        await _decide_with(service, holding(APPROVER, *_SALES_QUOTE_DECIDER))
+
+
+async def test_a_strict_request_with_no_makers_key_fails_closed() -> None:
+    """A raiser that forgot `makers` is not read as "the requester alone made
+    it": the request is decided by nobody until it names them (audit 16)."""
+    request = stamped("sales.quote", scope="sales.quote.approve")
+    del request.payload["makers"]
+    runner = FakeRunner(hosted=True)
+    service = make_service(request, frozenset({"sales."}), runner=runner)
+
+    with pytest.raises(ConflictError, match="makers"):
+        await _decide_with(service, holding(APPROVER, *_SALES_QUOTE_DECIDER))
+    assert request.status is ApprovalStatus.PENDING and runner.resumed == []
+
+
+@dataclass
+class FakeGuard:
+    refuse: bool
+    seen: list[ProposedDecision] = field(default_factory=list)
+
+    async def check(
+        self, request: ApprovalRequest, decision: ProposedDecision, context: AccessContext
+    ) -> None:
+        self.seen.append(decision)
+        if self.refuse:
+            raise ConflictError("the subject moved on")
+
+
+async def test_a_contexts_guard_refuses_before_anything_is_recorded() -> None:
+    request = stamped("sales.quote", scope="sales.quote.approve")
+    repo = FakeApprovalRepo(request=request)
+    runner = FakeRunner(hosted=True)
+    service = make_service(request, frozenset({"sales."}), runner=runner, repo=repo)
+    guard = FakeGuard(refuse=True)
+    service.decision_guards["sales."] = guard
+
+    with pytest.raises(ConflictError, match="moved on"):
+        await _decide_with(
+            service,
+            holding(APPROVER, *_SALES_QUOTE_DECIDER),
+            reasons={"price_below_policy_floor:1": "đã xem"},
+            subject_version=7,
+        )
+
+    assert guard.seen == [
+        ProposedDecision(
+            approve=True,
+            comment="đã xem",
+            reasons={"price_below_policy_floor:1": "đã xem"},
+            subject_version=7,
+        )
+    ]
+    assert request.status is ApprovalStatus.PENDING
+    assert repo.decisions == [] and runner.resumed == []
+
+
+async def test_a_guard_is_asked_only_about_its_own_prefix() -> None:
+    service = make_service(
+        make_request("demo.dispatch", run_id=RUN_ID), frozenset(), runner=FakeRunner(hosted=True)
+    )
+    service.decision_guards["sales."] = FakeGuard(refuse=True)
+
+    decided = await decide(service, APPROVER, "")
+
+    assert decided.status is ApprovalStatus.APPROVED
 
 
 # ------------------------------------------- run-less approvals: the hook --
@@ -819,8 +995,11 @@ async def test_a_decision_that_resumes_a_run_announces_nothing() -> None:
     assert outbox.events == []
 
 
-def _refuse(request: ApprovalRequest, context: AccessContext) -> None:
-    raise PermissionDeniedError("not cleared for this approval")
+class _Refuse:
+    async def check(
+        self, request: ApprovalRequest, decision: ProposedDecision, context: AccessContext
+    ) -> None:
+        raise PermissionDeniedError("not cleared for this approval")
 
 
 async def test_a_guard_registered_for_the_type_can_refuse_and_nothing_is_recorded() -> None:
@@ -828,7 +1007,7 @@ async def test_a_guard_registered_for_the_type_can_refuse_and_nothing_is_recorde
     repo = FakeApprovalRepo(request=request)
     outbox = FakeOutbox()
     service = make_service(
-        request, frozenset(), repo=repo, outbox=outbox, guards={"memory.review": _refuse}
+        request, frozenset(), repo=repo, outbox=outbox, guards={"memory.review": _Refuse()}
     )
 
     with pytest.raises(PermissionDeniedError, match="not cleared"):
@@ -841,7 +1020,7 @@ async def test_a_guard_registered_for_the_type_can_refuse_and_nothing_is_recorde
 
 async def test_a_guard_for_another_type_is_not_asked() -> None:
     service = make_service(
-        make_request("demo.dispatch"), frozenset(), guards={"memory.review": _refuse}
+        make_request("demo.dispatch"), frozenset(), guards={"memory.review": _Refuse()}
     )
 
     decided = await decide(service, APPROVER, "")
@@ -849,10 +1028,61 @@ async def test_a_guard_for_another_type_is_not_asked() -> None:
     assert decided.status is ApprovalStatus.APPROVED
 
 
-# ---- where a decision came from -------------------------------------------
+async def test_the_run_resumes_knowing_who_decided_on_which_version() -> None:
+    """The run resumes as its requester; the decider is named in the payload,
+    with the reasons and the version they decided on."""
+    request = stamped("sales.quote", scope="sales.quote.approve")
+    # The platform's `FakeRunner` records every resume payload.
+    runner = FakeRunner(hosted=True)
+    service = make_service(request, frozenset({"sales."}), runner=runner)
+
+    await _decide_with(
+        service,
+        holding(APPROVER, *_SALES_QUOTE_DECIDER),
+        reasons={"above_target_price:-": "khách đồng ý"},
+        subject_version=4,
+    )
+
+    (payload,) = runner.payloads
+    assert payload["decided_by"] == str(APPROVER)
+    assert payload["reasons"] == {"above_target_price:-": "khách đồng ý"}
+    assert payload["subject_version"] == 4
+    assert runner.contexts[0].actor_id == REQUESTER
 
 
-async def test_a_decision_is_made_on_the_web_and_the_run_resumes_there() -> None:
+async def test_another_workspaces_request_is_not_found() -> None:
+    request = stamped("sales.quote", scope="sales.quote.approve")
+    request.workspace_id = WorkspaceId(uuid.UUID(int=999))
+    service = make_service(request, frozenset({"sales."}), runner=FakeRunner(hosted=True))
+
+    with pytest.raises(NotFoundError):
+        await _decide_with(service, holding(APPROVER, *_SALES_QUOTE_DECIDER))
+
+
+def test_the_audience_sees_what_it_may_decide_and_what_it_asked_for() -> None:
+    """The platform's rule on a Sales quote: seen by who may decide it (both
+    scopes) and its requester; an unstamped request by every member."""
+    quote = stamped("sales.quote", scope="sales.quote.approve")
+    plain = make_request("demo.dispatch")
+    authz = ScopeAuthorizationService()
+
+    manager = ApprovalAudience.of(holding(APPROVER, "approvals.decide"), authz)
+    stamp_only = ApprovalAudience.of(holding(APPROVER, "sales.quote.approve"), authz)
+    head = ApprovalAudience.of(holding(APPROVER, *_SALES_QUOTE_DECIDER), authz)
+    requester = ApprovalAudience.of(holding(REQUESTER), authz)
+    viewer = ApprovalAudience.of(holding(uuid.UUID(int=77), "approvals.read"), authz)
+
+    assert (manager.may_see(quote), manager.may_see(plain)) == (False, True)
+    assert (stamp_only.may_see(quote), stamp_only.may_decide(plain)) == (False, False)
+    assert (head.may_see(quote), head.may_decide(quote)) == (True, True)
+    assert (requester.may_see(quote), requester.may_decide(quote)) == (True, False)
+    assert (viewer.may_see(quote), viewer.may_see(plain)) == (False, True)
+
+
+# ---- the channel a decision came from ----------------------------------------
+
+
+async def test_a_decision_is_recorded_and_resumed_as_made_on_the_web() -> None:
     request = make_request("sales_chat.email_send", run_id=RUN_ID)
     repo = FakeApprovalRepo(request=request)
     runner = FakeRunner(hosted=True)
@@ -930,13 +1160,13 @@ async def _refused(service: ApproveAndResumeService, principal: uuid.UUID, comme
 
 async def test_a_refused_decision_writes_no_audit() -> None:
     cases: list[
-        tuple[ApprovalRequest, frozenset[str], uuid.UUID, str, dict[str, DecisionGuard]]
+        tuple[ApprovalRequest, frozenset[str], uuid.UUID, str, dict[str, ApprovalDecisionGuard]]
     ] = [
         # Strict: the requester, then a missing comment.
         (make_request("sales_chat.email_send"), frozenset({"sales_chat."}), REQUESTER, "ok", {}),
         (make_request("sales_chat.email_send"), frozenset({"sales_chat."}), APPROVER, " ", {}),
         # A per-type guard refuses.
-        (make_request("memory.review"), frozenset(), APPROVER, "ok", {"memory.review": _refuse}),
+        (make_request("memory.review"), frozenset(), APPROVER, "ok", {"memory.review": _Refuse()}),
     ]
     for request, prefixes, principal, comment, guards in cases:
         audit = FakeAudit()
@@ -968,3 +1198,207 @@ async def test_a_refused_decision_writes_no_audit() -> None:
             authorization=ScopeAuthorizationService(),
         )
     assert audit.events == []
+
+
+# ------------------------------------- a context's stamp on the approval --
+
+
+@dataclass
+class FakeStamp:
+    """A context's `ApprovalDecisionStamp`: what it signs, or a refusal."""
+
+    refuse: bool = False
+    seen: list[tuple[ApprovalRequest, ApprovalDecision]] = field(default_factory=list)
+
+    async def stamp(
+        self, request: ApprovalRequest, decision: ApprovalDecision, context: AccessContext
+    ) -> dict[str, object]:
+        self.seen.append((request, decision))
+        if self.refuse:
+            raise ConflictError("the ERP user could not be resolved")
+        return {"token": f"signed:{request.id}:{decision.id}"}
+
+
+def _stamped_service(
+    request: ApprovalRequest, stamp: ApprovalDecisionStamp
+) -> tuple[ApproveAndResumeService, FakeApprovalRepo, FakeOutbox]:
+    repo, outbox = FakeApprovalRepo(request=request), FakeOutbox()
+    service = make_service(request, frozenset(), repo=repo, outbox=outbox)
+    service.decision_stamps["sales.erp_write"] = stamp
+    return service, repo, outbox
+
+
+async def test_an_approval_carries_its_contexts_stamp_made_in_the_transaction() -> None:
+    request = make_request("sales.erp_write")
+    stamp = FakeStamp()
+    service, repo, outbox = _stamped_service(request, stamp)
+
+    await decide(service, APPROVER, "")
+
+    [decision] = repo.decisions
+    assert [(r.id, d.id) for r, d in stamp.seen] == [(request.id, decision.id)]
+    assert outbox.added_after_commit == []
+    [event] = outbox.events
+    assert event.payload["stamp"] == {"token": f"signed:{request.id}:{decision.id}"}
+
+
+async def test_a_stamp_that_cannot_be_made_records_nothing() -> None:
+    request = make_request("sales.erp_write")
+    service, repo, outbox = _stamped_service(request, FakeStamp(refuse=True))
+
+    with pytest.raises(ConflictError, match="could not be resolved"):
+        await decide(service, APPROVER, "")
+
+    assert repo.decisions == [] and outbox.events == [] and outbox.added_after_commit == []
+
+
+async def test_a_rejection_is_not_stamped() -> None:
+    request = make_request("sales.erp_write")
+    stamp = FakeStamp()
+    service, _, outbox = _stamped_service(request, stamp)
+
+    await service.decide(
+        approval_id=uuid.UUID(int=10),
+        approve=False,
+        comment="không",
+        context=make_context(APPROVER),
+        authorization=ScopeAuthorizationService(),
+    )
+
+    assert stamp.seen == []
+    assert "stamp" not in outbox.events[0].payload
+
+
+async def test_a_stamped_type_raised_with_a_run_refuses_rather_than_drop_the_stamp() -> None:
+    request = make_request("sales.erp_write", run_id=RUN_ID)
+    stamp = FakeStamp()
+    repo = FakeApprovalRepo(request=request)
+    service = make_service(request, frozenset(), runner=FakeRunner(hosted=True), repo=repo)
+    service.decision_stamps["sales.erp_write"] = stamp
+
+    with pytest.raises(ConflictError, match="run-less"):
+        await decide(service, APPROVER, "")
+
+    assert repo.decisions == [] and stamp.seen == []
+
+
+async def test_a_stamp_is_asked_only_about_its_own_prefix() -> None:
+    request = make_request("memory.review")
+    stamp = FakeStamp()
+    service = make_service(request, frozenset())
+    service.decision_stamps["sales.erp_write"] = stamp
+
+    await decide(service, APPROVER, "")
+
+    assert stamp.seen == []
+
+
+# ---- a decision whose process died before resuming (resilience gap 2) --------
+
+
+LANE = "approval_resume"
+STRANDED = DecidedRun(
+    run_id=RUN_ID,
+    tenant_id=uuid.UUID(int=100),
+    workspace_id=WORKSPACE,
+    worker_id="sales_chat",
+    worker_version="1.0.0",
+    graph_version="1.0.0",
+)
+
+
+async def _decided(
+    runner: FakeRunner, *, approve: bool = True
+) -> tuple[ApprovalRequest, FakeApprovalRepo]:
+    request = make_request("sales_chat.email_send", run_id=RUN_ID)
+    repo = FakeApprovalRepo(request=request)
+    await make_service(request, frozenset(), runner=runner, repo=repo).decide(
+        approval_id=uuid.UUID(int=10),
+        approve=approve,
+        comment="ok",
+        context=make_context(APPROVER),
+        authorization=ScopeAuthorizationService(),
+        approved_action_ids=["a1"],
+        reasons={"price:1": "khách quen"},
+        subject_version=4,
+    )
+    return request, repo
+
+
+@pytest.mark.parametrize("approve", [True, False], ids=["approved", "rejected"])
+async def test_the_lane_gives_the_run_what_the_decider_would_have(approve: bool) -> None:
+    """The payload is rebuilt from the decision's row: every field, and the
+    run's own authority, as the process that died would have given them."""
+    by_the_api = FakeRunner(hosted=True)
+    request, repo = await _decided(by_the_api, approve=approve)
+    by_the_lane, audit = FakeRunner(hosted=True), FakeAudit()
+    service = make_service(request, frozenset(), runner=by_the_lane, repo=repo, audit=audit)
+
+    assert await service.resume_decided(STRANDED, lane=LANE) is True
+
+    assert by_the_lane.payloads == by_the_api.payloads
+    assert by_the_lane.contexts == by_the_api.contexts
+    assert by_the_lane.payloads[0]["approved"] is approve
+    assert by_the_lane.payloads[0]["approved_action_ids"] == ["a1"]
+    (event,) = audit.events
+    assert (event.action, event.actor_id.value if event.actor_id else None) == (
+        RESUME_RECOVERED_ACTION,
+        system_actor(LANE).value,
+    )
+    assert event.details["outcome"] == "resumed"
+
+
+async def test_the_lane_resumes_nothing_that_is_not_waiting_on_a_recorded_decision() -> None:
+    request, repo = await _decided(FakeRunner(hosted=True))
+    runner, audit = FakeRunner(hosted=True), FakeAudit()
+
+    for status in RunStatus:
+        if status is not RunStatus.WAITING_APPROVAL:
+            moved = make_service(
+                request, frozenset(), runner=runner, repo=repo, run_status=status, audit=audit
+            )
+            assert await moved.resume_decided(STRANDED, lane=LANE) is False
+    service = make_service(request, frozenset(), runner=runner, repo=repo, audit=audit)
+    # Decided before the input was recorded: never guessed at.
+    repo.decisions = [replace(d, resume_input=None) for d in repo.decisions]
+    assert await service.resume_decided(STRANDED, lane=LANE) is False
+    repo.decisions = []
+    assert await service.resume_decided(STRANDED, lane=LANE) is False
+    # Nor in another workspace than the run's.
+    with pytest.raises(NotFoundError):
+        await service.resume_decided(replace(STRANDED, workspace_id=uuid.UUID(int=999)), lane=LANE)
+    assert runner.resumed == [] and audit.events == []
+
+
+async def test_a_run_the_api_took_first_is_no_failure_of_the_lane() -> None:
+    request, repo = await _decided(FakeRunner(hosted=True))
+    runner = FakeRunner(hosted=True, raises=RunNotWaitingError("run is not waiting"))
+    audit = FakeAudit()
+    service = make_service(request, frozenset(), runner=runner, repo=repo, audit=audit)
+    assert await service.resume_decided(STRANDED, lane=LANE) is False
+    assert audit.events == []
+
+
+async def test_a_resume_that_fails_in_the_lane_is_audited_and_raised() -> None:
+    request, repo = await _decided(FakeRunner(hosted=True))
+    runner, audit = FakeRunner(hosted=True, raises=RuntimeError("down")), FakeAudit()
+    service = make_service(request, frozenset(), runner=runner, repo=repo, audit=audit)
+    with pytest.raises(RuntimeError, match="down"):
+        await service.resume_decided(STRANDED, lane=LANE)
+    assert [e.details["outcome"] for e in audit.events] == ["failed"]
+
+
+async def test_a_decider_is_not_refused_because_the_lane_resumed_first() -> None:
+    """The decision is committed by then: an error would invite a second one."""
+    request, repo = await _decided(
+        FakeRunner(hosted=True, raises=RunNotWaitingError("run is not waiting"))
+    )
+    assert request.status is ApprovalStatus.APPROVED
+    assert len(repo.decisions) == 1
+
+
+async def test_a_runless_decision_keeps_no_resume_input() -> None:
+    request = make_request("demo.dispatch")
+    repo = FakeApprovalRepo(request=request)
+    await decide(make_service(request, frozenset(), repo=repo), APPROVER, "ok")
+    assert [d.resume_input for d in repo.decisions] == [None]

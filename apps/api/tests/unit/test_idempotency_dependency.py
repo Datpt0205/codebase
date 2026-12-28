@@ -9,6 +9,7 @@ up leaves the key spendable.
 
 import hashlib
 import uuid
+from collections.abc import Callable
 from typing import Annotated
 
 import httpx
@@ -41,6 +42,7 @@ from dw_platform.application.idempotency import (
 from dw_platform.application.identity import DbAccessContextFactory, MembershipAccess
 from dw_platform.application.membership_admin import (
     GrantMembershipHandler,
+    HeldMembership,
     RevokeMembershipHandler,
     UserRef,
 )
@@ -84,16 +86,26 @@ class CountingRepo:
     async def find_user_by_email(self, email: str) -> UserRef | None:
         return UserRef(user_id=TARGET, email=email, display_name="New Hire")
 
-    async def known_roles(self, role_keys: frozenset[str]) -> frozenset[str]:
-        return role_keys & {"sales"}
+    async def role_catalog(self) -> dict[str, frozenset[str]]:
+        return {"sales": frozenset()}
 
     async def scopes_for_roles(self, role_keys: frozenset[str]) -> frozenset[str]:
         return frozenset()
 
-    async def grant(self, context: AccessContext, *, audit: AuditEvent, **kw: object) -> None:
+    async def grant(
+        self,
+        context: AccessContext,
+        *,
+        user_id: uuid.UUID,
+        workspace_id: uuid.UUID,
+        plan: Callable[[HeldMembership | None], frozenset[str]],
+        department: str,
+        audit: Callable[[frozenset[str]], AuditEvent],
+    ) -> None:
         self.grants += 1
         if self.fail:
             raise InfrastructureError("the database went away mid-write")
+        audit(plan(await self.held(context, user_id=user_id, workspace_id=workspace_id)))
 
     async def revoke(
         self,
@@ -105,6 +117,11 @@ class CountingRepo:
     ) -> bool:
         self.revokes += 1
         return True
+
+    async def held(
+        self, context: AccessContext, *, user_id: uuid.UUID, workspace_id: uuid.UUID
+    ) -> HeldMembership | None:
+        return HeldMembership(role_keys=frozenset({"sales"}), service=False)
 
 
 class MemoryStore:

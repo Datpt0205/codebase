@@ -2,7 +2,7 @@
 
 Reading and marking need no scope beyond being a member, like `/me`: the
 inbox is the caller's own, and the database narrows every read and update
-to rows addressed to them (migration 855ae928c3fa). A sender (a bounded
+to rows addressed to them. A sender (a bounded
 context's worker) delivers through the repository directly; it does not go
 through this service, which only serves the person reading.
 """
@@ -32,6 +32,20 @@ class Notification:
 
 
 @dataclass(frozen=True, slots=True)
+class SourcedNotification:
+    """A notification with the key its sender delivered it under, for a
+    context reading back what it told this person (a context's feed).
+    The key is the sender's own: only the sender parses it."""
+
+    id: uuid.UUID
+    source_key: str
+    title: str
+    body: str
+    link: str | None
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class Inbox:
     items: tuple[Notification, ...]
     unread: int
@@ -58,7 +72,7 @@ class NotificationService:
     async def mark_read(self, context: AccessContext, notification_id: uuid.UUID) -> None:
         if not await self.inbox.mark_read(context, notification_id):
             raise NotFoundError(
-                "no such notification", details={"notification_id": str(notification_id)}
+                "Không tìm thấy thông báo này.", details={"notification_id": str(notification_id)}
             )
 
     async def mark_all_read(self, context: AccessContext) -> None:

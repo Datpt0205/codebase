@@ -1,0 +1,70 @@
+schema_version: "1.0"
+profile_id: onprem
+routing_policy_version: "1.0.0"
+# A model server the deployment runs itself, for a step whose input must not
+# leave it. Reached as provider `onprem`, at DW_ONPREM_MODEL_BASE_URL (any
+# server speaking /v1/chat/completions), apart from the gateway every other
+# profile uses, with DW_ONPREM_MODEL_API_KEY when the server asks for one:
+#   DW_ONPREM_MODEL_BASE_URL=http://localhost:11434/v1
+# Localhost is admitted only outside a deployed profile; a deployed server is
+# named in DW_API_OUTBOUND_ALLOWED_HOSTS like any other host.
+#
+# THE MODEL BELOW IS A PLACEHOLDER: set DW_ONPREM_MODEL_NAME to what your
+# server lists, and measure every step on that server before trusting it.
+# What the first product learned doing so:
+#
+# - Thinking off on every route, and on only for the prompts that read a value
+#   out of a mail or a file (`thinking_prompts` below). A sort or a pick from a
+#   list scored the same without it and answered ten times faster; a reading of
+#   dates and quantities did not.
+# - How thinking is turned off is the server's own dialect (`thinking_off`),
+#   and some servers then stop holding the answer to its JSON schema. The
+#   gateway validates every answer either way.
+# - No fallback route on purpose: a step on this profile is one whose input may
+#   not go to an external model, so an outage means work by hand.
+# - Unpriced: the server is the deployment's own, so a run is bounded by the
+#   token ceiling below, not by cost.
+#
+# To let a prompt think, list it by id:
+#   thinking_prompts:
+#     reasoning_effort: low
+#     reasoning_tokens: 2000
+#     timeout_seconds: 600
+#     prompts: [<context>.<prompt>]
+thinking_profile: onprem_thinking
+structured_extraction:
+  provider: onprem
+  model: qwen3.5-9b
+  timeout_seconds: 300
+  reasoning_effort: none
+  temperature: 0.0
+  max_input_tokens: 24000
+vision:
+  provider: onprem
+  model: qwen3.5-9b
+  timeout_seconds: 180
+  reasoning_effort: none
+  temperature: 0.0
+reasoning:
+  provider: onprem
+  model: qwen3.5-9b
+  timeout_seconds: 180
+  reasoning_effort: low
+chat:
+  provider: onprem
+  model: qwen3.5-9b
+  timeout_seconds: 120
+  reasoning_effort: none
+  temperature: 0.0
+  max_input_tokens: 6000
+# A chat server that serves no embeddings needs a second one: name it in
+# DW_ONPREM_EMBEDDING_BASE_URL. A collection is built at this width: switching
+# a deployment onto this profile means a new QDRANT_COLLECTION and a reindex.
+embedding:
+  provider: onprem
+  model: bge-m3:567m
+  dimensions: 1024
+  timeout_seconds: 120
+budgets:
+  max_input_tokens_per_run: 400000
+  max_cost_usd_per_run: 0.01

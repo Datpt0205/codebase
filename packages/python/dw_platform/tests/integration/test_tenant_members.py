@@ -231,6 +231,31 @@ async def test_an_org_admin_cannot_hand_out_an_administrative_role(
     assert await _roles(migrator, person) == before
 
 
+async def test_an_org_admin_cannot_change_a_service_accounts_roles(
+    world: SupportWorld,
+    app_engine: AsyncEngine,
+    members: TenantMembersService,
+    migrator: AsyncEngine,
+) -> None:
+    lane = world.users["not_staff"]
+    async with migrator.begin() as conn:
+        await conn.execute(
+            sa.text("UPDATE platform.users SET subject = :s WHERE id = :u"),
+            {"s": f"service|probe|{world.tag}", "u": lane},
+        )
+    await _place(migrator, world, lane, world.ws1, [_plain(world)])
+    before = await _roles(migrator, lane)
+    admin = await _admin(app_engine, world)
+    for asked in (
+        (WorkspaceRoles(world.ws1, frozenset({world.granter_role})),),
+        (WorkspaceRoles(world.ws2, frozenset({_plain(world)})),),
+        (),
+    ):
+        with pytest.raises(PermissionDeniedError):
+            await members.set_memberships(admin, SetMemberships(user_id=lane, memberships=asked))
+    assert await _roles(migrator, lane) == before
+
+
 async def test_an_unknown_role_is_named(
     world: SupportWorld, app_engine: AsyncEngine, members: TenantMembersService
 ) -> None:

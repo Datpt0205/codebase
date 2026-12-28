@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import io
 from dataclasses import dataclass
+from datetime import datetime
 
 from minio import Minio
 from minio.error import MinioException
@@ -63,6 +64,26 @@ class MinioObjectStorageAdapter:
     async def list_objects(self, prefix: str) -> list[str]:
         try:
             return await asyncio.to_thread(self._list_sync, prefix)
+        except MinioException as exc:
+            raise InfrastructureError(
+                "object storage list failed", details={"prefix": prefix}
+            ) from exc
+
+    def _before_sync(self, prefix: str, before: datetime) -> list[str]:
+        return [
+            obj.object_name
+            for obj in self.client.list_objects(self.bucket, prefix=prefix, recursive=True)
+            if obj.object_name is not None
+            and obj.last_modified is not None
+            and obj.last_modified < before
+        ]
+
+    async def keys_before(self, prefix: str, before: datetime) -> list[str]:
+        """Every key under `prefix` last written before `before`: what an
+        orphan sweep may consider (a context's file lane). A PUT,
+         of the same bytes too, renews the time."""
+        try:
+            return await asyncio.to_thread(self._before_sync, prefix, before)
         except MinioException as exc:
             raise InfrastructureError(
                 "object storage list failed", details={"prefix": prefix}

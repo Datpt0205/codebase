@@ -8,8 +8,8 @@ only authorizes the caller, insists on a reason, and puts an audit event
 beside every waiver it grants or revokes.
 
 A waiver is how a company too small to staff both sides of a rule lifts it,
-on the record: who, when, and why, for the whole tenant. It takes two people
-(migration f381f1694395): one proposes it, a DIFFERENT holder of the waiver
+on the record: who, when, and why, for the whole tenant. It takes two people: one proposes it, a
+DIFFERENT holder of the waiver
 scope confirms it with a reason, and until then it lifts nothing. The database
 refuses a confirmation by the proposer; this service only reads that back.
 """
@@ -142,7 +142,7 @@ class SeparationOfDutiesService:
         )
         if not revoked:
             raise NotFoundError(
-                "this tenant has no open waiver of that rule",
+                "Công ty chưa có miễn trừ nào đang mở cho quy tắc này.",
                 details={"rule_key": command.rule_key},
             )
 
@@ -157,7 +157,7 @@ class SeparationOfDutiesService:
         )
         if not confirmed:
             raise NotFoundError(
-                "this tenant has no waiver of that rule waiting for confirmation",
+                "Không có miễn trừ nào của quy tắc này đang chờ xác nhận.",
                 details={"rule_key": command.rule_key},
             )
 
@@ -178,5 +178,5 @@ class SeparationOfDutiesService:
 def _reason(reason: str) -> str:
     stripped = reason.strip()
     if not stripped:
-        raise DomainError("a waiver decision needs a reason")
+        raise DomainError("Cần ghi lý do cho quyết định miễn trừ.")
     return stripped

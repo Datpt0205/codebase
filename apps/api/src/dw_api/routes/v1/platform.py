@@ -18,7 +18,9 @@ from dw_api.bootstrap import ApiContainer
 from dw_api.dependencies.auth import RequireProvisioningContext
 from dw_api.dependencies.services import RequireContainer
 from dw_kernel.errors import InfrastructureError
+from dw_platform.application.cache import tenant_cache_pattern
 from dw_platform.application.provisioning import OffboardingStatus, ProvisioningService
+from dw_platform.application.served_workspace import ServedWorkspace
 
 router = APIRouter(prefix="/platform", tags=["platform"])
 
@@ -32,12 +34,24 @@ class TenantView(BaseModel):
     workspace_count: int
     member_count: int
     created_at: datetime
+    support_access: bool
+
+
+class SupportAccessRequest(BaseModel):
+    enabled: bool
 
 
 class CreateTenantRequest(BaseModel):
     slug: str = Field(min_length=2, max_length=40)
     name: str = Field(min_length=1, max_length=200)
     plan_id: str
+
+
+class PlanView(BaseModel):
+    plan_id: str
+    name: str
+    # Runs a day the runtime allows a company of this plan; None: no limit.
+    runs_per_day: int | None
 
 
 class NewTenantView(BaseModel):
@@ -85,6 +99,25 @@ class OffboardingStatusView(BaseModel):
     updated_at: datetime
 
 
+class ServedWorkspaceView(BaseModel):
+    """The company this deployment's the workers serve."""
+
+    tenant_id: UUID
+    workspace_id: UUID
+
+
+class ServeTenantRequest(BaseModel):
+    # The tenant only: its main workspace is resolved on the server, and a
+    # body naming anything else is refused rather than ignored.
+    model_config = ConfigDict(extra="forbid")
+
+    tenant_id: UUID
+
+
+def _served_view(served: ServedWorkspace) -> ServedWorkspaceView:
+    return ServedWorkspaceView(tenant_id=served.tenant_id, workspace_id=served.workspace_id)
+
+
 def _service(container: ApiContainer) -> ProvisioningService:
     if container.provisioning is None:
         raise InfrastructureError("provisioning is not configured")
@@ -104,6 +137,23 @@ async def list_users(
     ]
 
 
+@router.get("/plans", response_model=list[PlanView])
+async def list_plans(
+    context: RequireProvisioningContext, container: RequireContainer
+) -> list[PlanView]:
+    """The plans a company can be made with, and the limit each one enforces:
+    read from the catalogue the runner itself asks."""
+    entitlement = container.entitlement
+    return [
+        PlanView(
+            plan_id=plan.plan_id,
+            name=plan.name,
+            runs_per_day=entitlement.runs_per_day(plan.plan_id),
+        )
+        for plan in entitlement.plans.values()
+    ]
+
+
 @router.get("/tenants", response_model=list[TenantView])
 async def list_tenants(
     context: RequireProvisioningContext,
@@ -120,6 +170,7 @@ async def list_tenants(
             workspace_count=t.workspace_count,
             member_count=t.member_count,
             created_at=t.created_at,
+            support_access=t.support_access,
         )
         for t in tenants
     ]
@@ -166,6 +217,28 @@ async def create_tenant(
     )
 
 
+@router.get("/served-workspace", response_model=ServedWorkspaceView | None)
+async def get_served_workspace(
+    context: RequireProvisioningContext,
+    container: RequireContainer,
+) -> ServedWorkspaceView | None:
+    """Which company DW serves; null while none is bound."""
+    served = await _service(container).served_workspace(context)
+    return None if served is None else _served_view(served)
+
+
+@router.put("/served-workspace", response_model=ServedWorkspaceView)
+async def serve_tenant(
+    body: ServeTenantRequest,
+    context: RequireProvisioningContext,
+    container: RequireContainer,
+) -> ServedWorkspaceView:
+    """DW serves this company's main workspace from now on: the API and the
+    worker restart on it within their watch interval."""
+    served = await _service(container).serve_tenant(context, tenant_id=body.tenant_id)
+    return _served_view(served)
+
+
 @router.patch("/tenants/{tenant_id}", response_model=TenantView)
 async def rename_tenant(
     tenant_id: UUID,
@@ -183,6 +256,7 @@ async def rename_tenant(
         workspace_count=t.workspace_count,
         member_count=t.member_count,
         created_at=t.created_at,
+        support_access=t.support_access,
     )
 
 
@@ -193,6 +267,21 @@ async def lock_tenant(
     container: RequireContainer,
 ) -> None:
     await _service(container).set_tenant_status(context, tenant_id=tenant_id, status="locked")
+
+
+@router.put("/tenants/{tenant_id}/support-access", status_code=204)
+async def set_support_access(
+    tenant_id: UUID,
+    body: SupportAccessRequest,
+    context: RequireProvisioningContext,
+    container: RequireContainer,
+) -> None:
+    """Whether the company may grant support access (ADR 0024). It opens
+    nothing: each access is still granted by a person of the company."""
+    await _service(container).set_support_access(context, tenant_id=tenant_id, enabled=body.enabled)
+    # Its people's cached access contexts carry the old feature list.
+    if container.cache is not None:
+        await container.cache.delete_pattern(tenant_cache_pattern(tenant_id))
 
 
 @router.post("/tenants/{tenant_id}/unlock", status_code=204)
@@ -265,6 +354,36 @@ async def assign_org_admin(
         context, tenant_id=tenant_id, email=body.email
     )
     return UserRefView(user_id=user.user_id, email=user.email, display_name=user.display_name)
+
+
+@router.get("/tenants/{tenant_id}/org-admins", response_model=list[UserRefView])
+async def list_org_admins(
+    tenant_id: UUID,
+    context: RequireProvisioningContext,
+    container: RequireContainer,
+) -> list[UserRefView]:
+    """The company's org admins (`org_admin` in any of its workspaces), by name."""
+    admins = await _service(container).list_org_admins(context, tenant_id=tenant_id)
+    return [
+        UserRefView(user_id=u.user_id, email=u.email, display_name=u.display_name) for u in admins
+    ]
+
+
+@router.delete("/tenants/{tenant_id}/org-admins/{user_id}", status_code=204)
+async def remove_org_admin(
+    tenant_id: UUID,
+    user_id: UUID,
+    context: RequireProvisioningContext,
+    container: RequireContainer,
+) -> None:
+    """Take the company's org admin role away from one person: 404 for a
+    person who is not its org admin (another company's included), 409 for the
+    last org admin of an active company."""
+    await _service(container).remove_org_admin(context, tenant_id=tenant_id, user_id=user_id)
+    # The person's cached access contexts still carry the role: drop the
+    # tenant's, so the removal holds at once rather than after the TTL.
+    if container.cache is not None:
+        await container.cache.delete_pattern(tenant_cache_pattern(tenant_id))
 
 
 @router.get("/operators", response_model=list[OperatorView])

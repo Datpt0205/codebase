@@ -1,4 +1,5 @@
-"""Integration: who sees a stamped approval (ADR 0004, amendment 2026-10-07).
+"""Integration: who sees a stamped approval (ADR 0004-approval-decider-stamped-as-required-scope,
+amendment 2026-10-07).
 
 A request stamped with `required_scope` is listed and served only to someone who
 may decide it (`approvals.decide` and the stamp, `platform_admin` passing the
@@ -9,13 +10,16 @@ request stays visible to every member, as before.
 Real Postgres, because the filter is SQL (`repositories.visible_to`) while the
 decision and the page ask the Python rule (`ApprovalAudience.may_see`): two
 copies of one rule have to agree, so every reader is checked against a table
-written out here AND against the Python rule (failure-modes #2).
+written out here AND against the Python rule (failure-modes #2). The last
+decision on a request (`latest_decision`, which carries the decider's comment)
+is read under the same rule.
 """
 
 from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from pg_harness import DatabaseUrls
@@ -23,12 +27,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from dw_kernel.ids import TenantId, UserId, WorkspaceId
-from dw_kernel.pagination import PageQuery, PageRequest
+from dw_kernel.pagination import PageQuery, PageRequest, page_request
 from dw_platform.adapters.persistence.approval_queries import SqlPendingApprovalQuery
+from dw_platform.adapters.persistence.repositories import SqlApprovalRepository
+from dw_platform.adapters.persistence.tenant_session import TenantScope, tenant_session
 from dw_platform.adapters.persistence.uow import SqlPlatformUnitOfWorkFactory
 from dw_platform.application.access_context import AccessContext
 from dw_platform.application.authorization import ApprovalAudience, ScopeAuthorizationService
-from dw_platform.domain.approval import ApprovalRequest
+from dw_platform.domain.approval import ApprovalDecision, ApprovalRequest, DecisionOutcome
 
 pytestmark = pytest.mark.integration
 
@@ -145,3 +151,103 @@ async def test_the_audience_does_not_widen_across_workspaces(
     inbox, by_id, queried, total = await _reads(sessions, elsewhere, [stamped])
 
     assert (inbox, by_id, queried, total) == (set(), set(), set(), 0)
+
+
+async def test_the_decided_list_is_the_last_first_and_the_inboxs_audience_only(
+    sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    tenant, workspace = uuid.uuid4(), uuid.uuid4()
+    requester = _caller(tenant, workspace)
+    board = _caller(tenant, workspace, "approvals.decide", BOARD)
+    raised = [await _raise(sessions, requester, scope) for scope in (BOARD, None, None, None)]
+    # Decided in the opposite order to the one they were raised in; the last
+    # one is withdrawn, which is no decision.
+    start = datetime.now(UTC)
+    async with SqlPlatformUnitOfWorkFactory(sessions)(board) as uow:
+        for minutes, request in zip((3, 2, 1), raised, strict=False):
+            request.decide(
+                decision_id=uuid.uuid4(),
+                decided_by=UserId(board.principal_id),
+                outcome=DecisionOutcome.APPROVED,
+                decided_at=start + timedelta(minutes=minutes),
+            )
+            await uow.approvals.save(request)
+        raised[3].cancel()
+        await uow.approvals.save(raised[3])
+        await uow.commit()
+
+    async def listed(caller: AccessContext, limit: int = 50) -> list[uuid.UUID]:
+        query = PageQuery(key="test.approvals.decided")
+        found: list[uuid.UUID] = []
+        cursor: str | None = None
+        while True:
+            async with SqlPlatformUnitOfWorkFactory(sessions)(caller) as uow:
+                page = await uow.approvals.list_decided(
+                    page_request(limit=limit, cursor=cursor, query=query),
+                    workspace_id=caller.workspace_id,
+                    audience=ApprovalAudience.of(caller, _AUTHZ),
+                )
+            found += [r.id for r in page.items]
+            cursor = page.next_cursor
+            if cursor is None:
+                return found
+
+    stamped, second, third = (r.id for r in raised[:3])
+    assert await listed(board) == [stamped, second, third]
+    assert await listed(board, limit=1) == [stamped, second, third]
+    assert await listed(_caller(tenant, workspace, "approvals.decide")) == [second, third]
+    assert await listed(_caller(tenant, uuid.uuid4(), "approvals.decide", BOARD)) == []
+    assert await listed(_caller(uuid.uuid4(), workspace, "approvals.decide", BOARD)) == []
+
+
+async def test_a_decision_is_read_by_the_requests_audience_in_its_workspace_only(
+    sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    """`latest_decision` returns the decider's comment, so it is `get`'s rule
+    or nothing: another tenant (even under this workspace's id, which UUIDs do
+    not tie to a tenant), another workspace of this tenant, and someone in the
+    workspace the stamp keeps out all read no decision."""
+    tenant, workspace = uuid.uuid4(), uuid.uuid4()
+    requester = _caller(tenant, workspace)
+    stamped = await _raise(sessions, requester, BOARD)
+    board = _caller(tenant, workspace, "approvals.decide", BOARD)
+    decision = ApprovalDecision(
+        id=uuid.uuid4(),
+        request_id=stamped.id,
+        tenant_id=TenantId(tenant),
+        workspace_id=WorkspaceId(workspace),
+        decided_by=UserId(board.principal_id),
+        outcome=DecisionOutcome.REJECTED,
+        comment="the head's reason, for this workspace only",
+        decided_at=datetime.now(UTC),
+    )
+    async with SqlPlatformUnitOfWorkFactory(sessions)(board) as uow:
+        await uow.approvals.add_decision(decision)
+        await uow.commit()
+
+    async def read(caller: AccessContext) -> ApprovalDecision | None:
+        # The repository itself: the unit of work's port does not carry this
+        # read, which contexts reach through their own narrow port.
+        async with tenant_session(sessions, TenantScope.from_access_context(caller)) as session:
+            return await SqlApprovalRepository(session).latest_decision(
+                stamped.id,
+                workspace_id=caller.workspace_id,
+                audience=ApprovalAudience.of(caller, _AUTHZ),
+            )
+
+    other_tenant = uuid.uuid4()
+    nothing = {
+        "other tenant, this workspace id": _caller(
+            other_tenant, workspace, "approvals.decide", BOARD
+        ),
+        "other tenant, its own workspace": _caller(
+            other_tenant, uuid.uuid4(), "approvals.decide", BOARD
+        ),
+        "this tenant, another workspace": _caller(tenant, uuid.uuid4(), "approvals.decide", BOARD),
+        "this workspace, outside the stamp": _caller(tenant, workspace, "approvals.decide"),
+    }
+    for name, caller in nothing.items():
+        assert await read(caller) is None, name
+
+    assert await read(board) == decision
+    assert await read(requester) == decision

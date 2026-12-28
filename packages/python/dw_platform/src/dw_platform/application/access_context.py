@@ -59,6 +59,12 @@ class AccessContext(BaseModel):
     # under a customer's grant, with no role and the grant's stamped scopes.
     # Never cached, never built from a membership.
     support: SupportScope | None = None
+    # The scopes this caller holds only through a temporary grant, a subset of `scopes`. A stamp on
+    # an ERP write is never met
+    # by one (`authorization.holds_stamped_scope`). Built from a membership by
+    # `identity.context_from` only; empty everywhere else, where no grant was
+    # read.
+    delegated_scopes: frozenset[str] = frozenset()
 
     @field_validator("plan_id", "clearance")
     @classmethod

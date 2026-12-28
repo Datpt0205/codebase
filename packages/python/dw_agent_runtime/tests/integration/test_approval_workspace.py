@@ -45,7 +45,8 @@ pytestmark = pytest.mark.integration
 
 
 def _sees(context: AccessContext) -> ApprovalAudience:
-    """What `context` may see of the approvals (ADR 0004), as the API asks it."""
+    """What `context` may see of the approvals
+    (ADR 0004-approval-decider-stamped-as-required-scope), as the API asks it."""
     return ApprovalAudience.of(context, ScopeAuthorizationService())
 
 
@@ -204,7 +205,7 @@ async def test_another_workspace_neither_sees_nor_decides_the_approval(stack: St
         )
     # The approval read refused, not the later run lookup (whose own
     # `run not found` would keep a bare `raises(NotFoundError)` green).
-    assert not_found.value.message == "approval request not found"
+    assert not_found.value.message == "Không tìm thấy yêu cầu duyệt này."
     assert not_found.value.details == {"approval_id": str(approval_id)}
 
     a = _member(WORKSPACE_A)
@@ -243,7 +244,7 @@ async def test_another_workspace_cannot_decide_an_approval_without_a_run(stack: 
             authorization=ScopeAuthorizationService(),
         )
 
-    assert not_found.value.message == "approval request not found"
+    assert not_found.value.message == "Không tìm thấy yêu cầu duyệt này."
     async with stack.uow_factory(a) as uow:
         current = await uow.approvals.get(
             request.id, workspace_id=a.workspace_id, audience=_sees(a)
@@ -291,7 +292,7 @@ async def test_another_workspace_cannot_read_the_run_its_timeline_or_its_audit(
         timeline = await uow.audit.list_for_run(run.run_id, workspace_id=b.workspace_id)
         trail = await uow.audit.list_page(_PAGE, workspace_id=b.workspace_id)
     assert timeline == []
-    assert all(event.run_id != run.run_id for event in trail.items)
+    assert all(entry.event.run_id != run.run_id for entry in trail.items)
 
     # The run's own workspace still reads all of it.
     a = _member(WORKSPACE_A)

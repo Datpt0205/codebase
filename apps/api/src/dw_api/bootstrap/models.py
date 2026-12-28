@@ -21,6 +21,7 @@ from dw_agent_runtime.adapters.model_stack import (
 )
 from dw_agent_runtime.model.copy import RuntimeCopy
 from dw_agent_runtime.model.profiles import ModelProfileRegistry
+from dw_agent_runtime.model.slots import ModelPriority
 from dw_api.settings import ApiSettings
 from dw_kernel.net_guard import ensure_allowed_outbound_url
 
@@ -47,6 +48,16 @@ def model_provider_config(settings: ApiSettings) -> ModelProviderConfig:
         openai_structured_mode=settings.openai_structured_mode,
         openai_strict_schema=settings.openai_strict_schema,
         outbound_allowed_hosts=tuple(settings.outbound_allowed_hosts),
+        onprem_base_url=settings.onprem_model_base_url,
+        onprem_api_key=settings.onprem_model_api_key,
+        decision_base_url=settings.decision_base_url,
+        decision_api_key=settings.decision_api_key,
+        decision_model=settings.decision_model,
+        onprem_model_name=settings.onprem_model_name or None,
+        # A person waits on every model call the API makes.
+        model_queue_url=settings.redis_url,
+        onprem_slots=settings.onprem_model_slots,
+        model_priority=ModelPriority.INTERACTIVE,
     )
 
 

@@ -23,7 +23,7 @@ from dw_agent_runtime.model.gateway import InMemoryUsageRecorder, RoutingModelGa
 from dw_agent_runtime.model.profiles import ModelProfileRegistry
 from dw_agent_runtime.model.prompts import PromptArtifact, PromptRegistry
 from dw_agent_runtime.model.single_call import SingleCallModelGateway
-from dw_agent_runtime.ports import ModelOutputInvalidError, ModelRequest
+from dw_agent_runtime.ports import ModelOutputInvalidError, ModelRequest, ScoringModelGateway
 from dw_kernel.errors import QuotaExceededError
 
 pytestmark = pytest.mark.unit
@@ -198,3 +198,76 @@ async def test_a_one_call_run_under_its_plan_reaches_the_model() -> None:
 
     assert result.answer == "ok"
     assert len(adapter.calls) == 1
+
+
+async def test_a_stream_is_held_to_the_same_check_and_leaves_nothing_behind() -> None:
+    adapter = MockModelAdapter()
+    adapter.register_builder("demo.answer", "1.0.0", lambda prompt: {"answer": "ok"})
+    gateway, ledger = _gateways(adapter)
+    door = SingleCallModelGateway(inner=gateway, ledger=ledger, allowance=_allowance())
+    run = _run_context()
+    out = [p async for p in door.stream_structured(_REQUEST, Answer, run_context=run)]
+    assert out == [Answer(answer="ok")]
+    assert len(ledger.spend) == 0
+
+
+async def test_a_stream_is_refused_before_the_call_once_the_plan_has_nothing_left() -> None:
+    gateway, ledger = _gateways(MockModelAdapter())
+    door = SingleCallModelGateway(
+        inner=gateway, ledger=ledger, allowance=_allowance(_Plan(runs=1), _Used(runs=1))
+    )
+    stream = door.stream_structured(_REQUEST, Answer, run_context=_run_context())
+    with pytest.raises(QuotaExceededError):
+        await anext(stream)
+
+
+class _Scorer:
+    """`ValueScorerPort` answering every value with one probability."""
+
+    async def score(self, task: str, inputs: object, answer: object) -> dict[str, float]:
+        return {"answer": 0.93}
+
+
+async def test_a_one_call_reading_keeps_its_confidences() -> None:
+    """2026-12-20, TC11 on the staging server: the worker's the worker readings go through this
+    door, which had no scored call, so every reading lost its confidences
+    and every value waited for a person, whatever the model or the scorer."""
+    adapter = MockModelAdapter()
+    adapter.register_builder("demo.answer", "1.0.0", lambda prompt: {"answer": "ok"})
+    gateway, ledger = _gateways(adapter)
+    scored = RoutingModelGateway(
+        profiles=gateway.profiles,
+        prompts=gateway.prompts,
+        adapters=gateway.adapters,
+        usage_recorder=gateway.usage_recorder,
+        default_profile=gateway.default_profile,
+        budget=ledger,
+        value_scorer=_Scorer(),
+    )
+    single = SingleCallModelGateway(inner=scored, ledger=ledger, allowance=_allowance())
+    assert isinstance(single, ScoringModelGateway)
+
+    result, confidences = await single.generate_structured_scored(
+        _REQUEST, Answer, run_context=_run_context()
+    )
+
+    assert result.answer == "ok"
+    assert confidences == {"answer": 0.93}
+    assert ledger.spend == {}
+
+
+async def test_a_scored_one_call_run_is_refused_before_the_call_when_the_plan_day_is_spent() -> (
+    None
+):
+    adapter = MockModelAdapter()
+    adapter.register_builder("demo.answer", "1.0.0", lambda prompt: {"answer": "ok"})
+    gateway, ledger = _gateways(adapter)
+    single = SingleCallModelGateway(
+        inner=gateway, ledger=ledger, allowance=_allowance(_Plan(runs=5), _Used(runs=5))
+    )
+
+    with pytest.raises(QuotaExceededError):
+        await single.generate_structured_scored(_REQUEST, Answer, run_context=_run_context())
+
+    assert adapter.calls == []
+    assert ledger.spend == {}

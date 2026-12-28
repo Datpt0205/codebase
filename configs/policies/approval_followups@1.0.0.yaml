@@ -1,0 +1,30 @@
+schema_version: "1.0"
+policy_id: approval_followups
+version: "1.0.0"
+
+# A pending approval nobody decides is reminded to the people who may decide
+# it, then told to their managers (or the workspace's member admins where
+# none of them has a manager), each once. Validated by
+# `dw_platform.domain.approval_followups.ApprovalFollowupsPolicy`; a tenant's
+# own approved version of key `approval_followups` replaces it, never an
+# edit to this file.
+#
+# The PLATFORM'S DEFAULT, not a customer's numbers: half a working day before
+# a reminder and one working day before anyone above is told is the starting
+# guess. Ask each customer.
+default:
+  remind_after_hours: 4
+  escalate_after_hours: 8
+
+# By approval-type prefix, the longest listed one winning, e.g.
+#   purchasing.: { remind_after_hours: 2, escalate_after_hours: 6 }
+by_prefix: {}
+
+# Only these hours count, and a notice is only delivered inside them: a
+# night, a weekend or the hours outside the day add nothing. Local time, in
+# `time_zone`.
+working_hours:
+  time_zone: Asia/Ho_Chi_Minh
+  days: [mon, tue, wed, thu, fri]
+  start: "08:00"
+  end: "17:00"

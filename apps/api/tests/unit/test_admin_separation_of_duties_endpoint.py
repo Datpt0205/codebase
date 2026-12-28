@@ -130,7 +130,7 @@ class FakeRepo:
             return False
         if context.principal_id == self.proposed_by:
             raise ConflictError(
-                "a waiver is confirmed by a second person, not by who proposed it",
+                "Miễn trừ phải do người khác xác nhận, không phải người đề xuất.",
                 details={"rule_key": rule_key},
             )
         self.confirmed = True

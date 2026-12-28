@@ -31,7 +31,6 @@ def test_key_endpoints_present() -> None:
     paths = build_openapi()["paths"]
     for expected in (
         "/api/v1/health",
-        "/api/v1/me",
         "/api/v1/approvals",
         "/api/v1/approvals/{approval_id}/decisions",
         "/api/v1/runs/{run_id}",
@@ -41,3 +40,13 @@ def test_key_endpoints_present() -> None:
         "/api/v1/integrations",
     ):
         assert expected in paths, f"missing endpoint {expected}"
+
+
+def test_no_two_contexts_name_a_schema_alike() -> None:
+    """FastAPI renames two models of one name to `<module>__<Name>`, and the
+    generated TypeScript of the context that had the name first loses it:
+    a second worker's Hỏi đáp once took `TurnView` from the worker's page."""
+    from generate_contracts import build_openapi  # type: ignore[import-not-found]
+
+    schemas = build_openapi()["components"]["schemas"]  # type: ignore[index]
+    assert [name for name in schemas if "__" in name] == []

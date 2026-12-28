@@ -21,8 +21,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from dw_kernel.ports import IdGenerator, UtcClock
 from dw_knowledge import tables
-from dw_knowledge.contracts import SEARCH_FILTER_KEYS
+from dw_knowledge.contracts import CLASSIFICATIONS, SEARCH_FILTER_KEYS
+from dw_knowledge.gateway import GLOBAL_PUBLISH_SCOPE
 from dw_platform.application.access_context import AccessContext
+from dw_platform.application.authorization import permission_denied
 
 _SET_TENANT = text("SELECT set_config('app.tenant_id', :tenant_id, true)")
 _SET_WORKER_DRAIN = text("SELECT set_config('app.worker_drain', 'on', true)")
@@ -96,6 +98,16 @@ class EnqueueIngestCommand(BaseModel):
             )
         return value
 
+    @field_validator("classification")
+    @classmethod
+    def _classification_is_on_the_ladder(cls, value: str) -> str:
+        # The column holds the clearance ladder (CHECK, migration 0d8f03566652).
+        # Refused here, where every enqueue passes, rather than by the database
+        # after the bytes are staged.
+        if value not in CLASSIFICATIONS:
+            raise ValueError(f"classification must be one of {list(CLASSIFICATIONS)}")
+        return value
+
 
 @dataclass(frozen=True)
 class IngestJob:
@@ -127,6 +139,10 @@ class IngestJob:
     # Non-empty on a job that finished with something to say about the file -
     # today only `extraction_incomplete`, from a parser that read part of it.
     warnings: tuple[str, ...] = ()
+    # Stamped at enqueue: the uploader held `knowledge.publish_global`. The
+    # worker publishes a `global` job across tenants on this, never on `scope`
+    # alone, which is the uploader's choice.
+    publish_global_checked: bool = False
 
 
 def _row_to_job(row: sa.Row[Any]) -> IngestJob:
@@ -157,6 +173,7 @@ def _row_to_job(row: sa.Row[Any]) -> IngestJob:
         extra=tuple((key, str(value)) for key, value in (row.extra or {}).items()),
         acl_principals=tuple(row.acl_principals or ()),
         warnings=tuple(row.warnings or ()),
+        publish_global_checked=row.publish_global_checked,
     )
 
 
@@ -177,6 +194,12 @@ class IngestJobStore:
         storage_key: str,
         job_id: uuid.UUID | None = None,
     ) -> uuid.UUID:
+        # Every tenant reads a global document, so queueing one takes the scope
+        # the gateway will ask for, read from the verified context as it does;
+        # the check is stamped on the row for the worker, which has no caller.
+        publish_global = command.scope == "global"
+        if publish_global and GLOBAL_PUBLISH_SCOPE not in context.scopes:
+            raise permission_denied(action=GLOBAL_PUBLISH_SCOPE, resource_type="knowledge_document")
         job_id = job_id or self.id_generator.new_uuid()
         now = self.clock.now()
         async with self.session_factory() as session, session.begin():
@@ -207,6 +230,7 @@ class IngestJobStore:
                     updated_at=now,
                     extra=dict(command.extra),
                     acl_principals=list(command.acl_principals),
+                    publish_global_checked=publish_global,
                 )
             )
         return job_id
@@ -377,15 +401,16 @@ class IngestJobStore:
                 )
             )
 
-    async def mark_failed(self, job: IngestJob, *, error: str) -> None:
+    async def mark_failed(self, job: IngestJob, *, error: str, final: bool = False) -> None:
         """Put the job back in the queue, or give up once its attempts run out.
 
         Failure used to be terminal on the first try, which made every transient
         provider timeout a permanently broken upload that only a human re-upload
-        could fix.
+        could fix. ``final``: another try would answer the same (a file the
+        scanner blocks, a kind nothing here reads), so it is given up at once.
         """
         now = self.clock.now()
-        exhausted = job.attempts >= job.max_attempts
+        exhausted = final or job.attempts >= job.max_attempts
         values: dict[str, Any] = {
             "error": error[:_MAX_ERROR_CHARS],
             "lease_until": None,

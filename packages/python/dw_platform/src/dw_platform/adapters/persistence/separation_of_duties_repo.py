@@ -105,7 +105,9 @@ class SqlSeparationOfDutiesRepository:
                 )
             ).first()
             if known is None:
-                raise NotFoundError("no such rule", details={"rule_key": rule_key})
+                raise NotFoundError(
+                    "Không có quy tắc tách nhiệm này.", details={"rule_key": rule_key}
+                )
             try:
                 await session.execute(
                     sa.insert(tables.sod_waivers).values(
@@ -120,11 +122,11 @@ class SqlSeparationOfDutiesRepository:
                 refused = refusal(exc)
                 if refused is not None and refused[0] == _NOT_WAIVABLE:
                     raise ConflictError(
-                        "this rule cannot be waived", details={"rule_key": rule_key}
+                        "Quy tắc này không được miễn trừ.", details={"rule_key": rule_key}
                     ) from exc
                 if refused is not None and refused[0] == _ALREADY_OPEN:
                     raise ConflictError(
-                        "this rule is already waived", details={"rule_key": rule_key}
+                        "Quy tắc này đã có miễn trừ đang mở.", details={"rule_key": rule_key}
                     ) from exc
                 raise
             await SqlAuditRepository(session).append(audit)
@@ -157,8 +159,8 @@ class SqlSeparationOfDutiesRepository:
                 refused = refusal(exc)
                 if refused is not None and refused[0] == _IN_USE:
                     raise ConflictError(
-                        "memberships still hold both sides of this rule; change their"
-                        " roles before revoking the waiver",
+                        "Vẫn còn thành viên giữ cả hai vai của quy tắc này: đổi vai của họ trước"
+                        " rồi mới thu hồi miễn trừ.",
                         details={"rule_key": rule_key, "memberships": int(refused[1] or 0)},
                     ) from exc
                 raise
@@ -196,7 +198,7 @@ class SqlSeparationOfDutiesRepository:
                 refused = refusal(exc)
                 if refused is not None and refused[0] == _SECOND_PERSON:
                     raise ConflictError(
-                        "a waiver is confirmed by a second person, not by who proposed it",
+                        "Miễn trừ phải do người khác xác nhận, không phải người đề xuất.",
                         details={"rule_key": rule_key},
                     ) from exc
                 raise

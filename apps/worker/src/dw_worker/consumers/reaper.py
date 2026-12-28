@@ -17,6 +17,10 @@ every table the same treatment and puts all five windows in one place to read.
 Each window is the job's own: five minutes for a pass that makes ten model
 calls, twenty for a job that drives a browser, and long enough for the slowest
 of them that its healthy round is never mistaken for a dead worker.
+
+The platform's own runs are one of them (`SqlAbandonedRuns`): a run its
+process stopped renewing is settled here, so a conversation or a record is
+not held by a run nobody is running.
 """
 
 from __future__ import annotations
@@ -25,11 +29,12 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 
 from dw_kernel.ports import UtcClock
 from dw_observability.metrics import DW_REAPER_REAPED_TOTAL
 from dw_observability.telemetry import TelemetryPort
+from dw_worker.consumers.scope_failures import raise_if_failed
 
 logger = logging.getLogger("dw_worker.reaper")
 
@@ -54,6 +59,9 @@ class ReapTarget:
     stale_after: timedelta
 
 
+# The lane's worker registry name, and so the actor of the rows it settles
+# that are audited (ADR 0011-a-background-lane-audits-as-itself).
+REAPER_LANE: Final = "reaper"
 # How often the sweep runs. Far apart on purpose: reaping is a repair, and a
 # repair that runs every few seconds spends a connection saying nothing is
 # broken. Two minutes still returns a blocked account well inside the time a
@@ -72,15 +80,18 @@ def build_reaper_consumer(
     """
 
     async def consume() -> None:
+        failed = 0
         now = clock.now()
         for target in targets:
             try:
                 reaped = await target.queue.reap_stale(older_than=now - target.stale_after)
             except Exception:
                 logger.exception("reaping %s failed", target.name)
+                failed += 1
                 continue
             if reaped:
                 logger.warning("reaped %d abandoned %s row(s)", len(reaped), target.name)
                 telemetry.add_metric(DW_REAPER_REAPED_TOTAL, len(reaped), {"queue": target.name})
+        raise_if_failed(REAPER_LANE, failed)
 
     return consume
