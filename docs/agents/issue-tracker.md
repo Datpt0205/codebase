@@ -29,6 +29,12 @@ installed). Without it, this layout is still the plan the session hooks read.
   strings in `triage-labels.md`), blockers as `Blocked by: NN, NN`, and
   conversation under a `## Comments` heading at the bottom.
 
+- **A product's spec is not here.** It lasts longer than its tickets, so it is
+  `docs/products/<product>/specs/` (`.claude/rules/sdlc.md`), and each ticket
+  names the requirements it builds on a `Covers: XX-01.01, XX-01.02` line. The
+  area is the product's name. A `spec.md` beside the tickets is for a change to
+  the platform alone.
+
 ## When a skill says "publish to the issue tracker"
 
 Create the file under `.claude/plans/<area>/<feature-slug>/` (creating the

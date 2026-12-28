@@ -23,6 +23,7 @@ If any of these files don't exist, **proceed silently**. Don't flag their absenc
 ├── CLAUDE.md                              ← architecture of record
 ├── docs/
 │   ├── adr/                               ← system-wide (platform) decisions
+│   ├── products/<product>/                ← what each product must do, and its proof
 │   └── platform/CONTEXT.md                ← platform glossary
 └── packages/python/
     └── dw_<name>/                         ← one per bounded context

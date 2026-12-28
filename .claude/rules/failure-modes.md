@@ -16,7 +16,7 @@ checklist as sufficient would miss exactly the dangerous half.
 
 ---
 
-## 0. A check that cannot see the thing it checks (found 5×)
+## 0. A check that cannot see the thing it checks (found 6×)
 
 Numbered zero because it comes before the rest: a check you trust that is blind
 to part of what it covers makes every finding below it unreliable.
@@ -57,6 +57,12 @@ the integration run on PostgreSQL said so. Then a schema test, reading a
 CHECK's values with `'([a-z_]+)'::text`, could not see `remind_2` once the
 migration put it there, and stayed red as if it had not. A pattern that reads
 values is a list of what it can see (`[a-z_0-9]` now).
+
+The sixth was a store. Six fields of an order were set by the code, asserted by
+unit tests on the in-memory store, and written by no column: the store kept the
+object itself, so a field the SQL adapter never mapped came back whole in every
+test and empty on every server. A field added to an entity needs a test that
+saves it and reads it back through PostgreSQL.
 
 **Ask:** what can this check NOT see? When reading an integration, list
 everything that can fire: jobs, triggers and the procedures both call. A check over source text cannot see what the

@@ -46,6 +46,23 @@ Everything is also runnable as containers: `make docker-up`.
 
 ---
 
+## Building a product with a team of agents
+
+One person directs agents that act as business analyst, product owner,
+architect, designer, developer, tester and security reviewer, and decides at
+three gates. Guide (in Vietnamese): [docs/sdlc](docs/sdlc/README.md). A filled
+example: [docs/sdlc/example](docs/sdlc/example/).
+
+```bash
+make sdlc-new NAME=leave-requests   # the product's documents, from templates
+make sdlc-status                    # where it stands and what is next
+make sdlc-check                     # every requirement traced, every status earned
+```
+
+In Claude Code, `/sdlc` walks the steps.
+
+---
+
 ## Adding a bounded context
 
 ```bash

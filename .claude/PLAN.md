@@ -15,6 +15,7 @@ git: every slice's commit message, and the pre-split narrative at
 | Agent runtime and memory (Mốc 0–6) | `.claude/plans/platform-runtime.md` | Done but for named gaps        |
 | Web UI shell (Ant Design v6)       | `.claude/plans/web-ui.md`           | antd everywhere, CSP done      |
 | Chat channels (Zalo)               | `.claude/plans/channels.md`         | Removed 2026-12-08; Teams next |
+| AI-SDLC: survey to acceptance      | `.claude/plans/ai-sdlc.md`          | Built; first real run owed     |
 
 After working in an area, update its file. Update this index only when an
 area's state, the next step or a decision owed changes. A new area gets its
@@ -52,6 +53,7 @@ own file and a row here.
     - spend guard dollar thresholds per plan;
     - a retention term for offboarding export bundles;
     - how many superseded document versions to keep.
+- **Delivery:** accept or change ADR 0038 (`ai-sdlc.md`).
 - **Platform:**
     - backfill ADRs with a status (`docs/agents/domain.md`): 46 citations of
       ADR-001..003 point at documents this repo never had.
