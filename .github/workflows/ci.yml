@@ -199,7 +199,7 @@ jobs:
       - name: bandit (Python SAST, medium+)
         run: uvx --python 3.12 bandit@1.8.6 -r apps/api/src apps/docgen/src apps/worker/src packages/python/*/src -ll
       - name: pip-audit (Python dependencies)
-        run: uv export --all-packages --no-emit-workspace --format requirements.txt > /tmp/requirements.txt && uvx pip-audit@2.9.0 -r /tmp/requirements.txt --disable-pip
+        run: uv export --all-packages --no-emit-workspace --format requirements.txt > /tmp/requirements.txt && uvx pip-audit@2.9.0 -r /tmp/requirements.txt --disable-pip $(python3 scripts/pip_audit_ignores.py)
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:

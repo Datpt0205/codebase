@@ -1,0 +1,15 @@
+# Advisories pip-audit is told to pass, each with why and until when. Read
+# by scripts/pip_audit_ignores.py for CI (.github/workflows/ci.yml) and
+# scripts/qa.py alike; a line past its date fails the scan again.
+# Format: <id> <until YYYY-MM-DD> <why>
+#
+# orjson: every release through 3.13.0 is affected and none fixes it. It comes
+# in through langgraph-sdk and langsmith only; no code here imports it.
+PYSEC-2026-4403 2027-01-12 orjson loads key-hash collision; not imported here
+PYSEC-2026-4404 2027-01-12 orjson dumps buffer overflow; not imported here
+PYSEC-2026-4405 2027-01-12 orjson loads released memoryview; not imported here
+PYSEC-2026-4406 2027-01-12 orjson dumps nested arrays overflow; not imported here
+#
+# pillow: 13.0.0 is the newest release and is affected. The crash needs
+# ImageMath, which neither this code nor docling calls (searched 2026-12-28).
+GHSA-rr9w-vmjp-9cg9 2027-01-12 pillow ImageMath divide by -1; not called
