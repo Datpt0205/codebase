@@ -303,7 +303,7 @@ services:
       DW_ONPREM_EMBEDDING_BASE_URL: ${DW_ONPREM_EMBEDDING_BASE_URL:-}
       DW_DECISION_BASE_URL: ${DW_DECISION_BASE_URL:-}
       DW_DECISION_API_KEY: ${DW_DECISION_API_KEY:-}
-      DW_DECISION_MODEL: ${DW_DECISION_MODEL:-}
+      DW_DECISION_MODEL: ${DW_DECISION_MODEL:-nvidia-nemotron-3.5-decision-8b}
       DW_API_OPENAI_STRICT_SCHEMA: ${DW_API_OPENAI_STRICT_SCHEMA:-false}
       # The hosts an outbound call may name although they resolve to a private
       # address (a model server in the same network), a JSON list.
@@ -500,7 +500,7 @@ services:
       DW_ONPREM_EMBEDDING_BASE_URL: ${DW_ONPREM_EMBEDDING_BASE_URL:-}
       DW_DECISION_BASE_URL: ${DW_DECISION_BASE_URL:-}
       DW_DECISION_API_KEY: ${DW_DECISION_API_KEY:-}
-      DW_DECISION_MODEL: ${DW_DECISION_MODEL:-}
+      DW_DECISION_MODEL: ${DW_DECISION_MODEL:-nvidia-nemotron-3.5-decision-8b}
       DW_API_OPENAI_STRICT_SCHEMA: ${DW_API_OPENAI_STRICT_SCHEMA:-false}
       # The hosts an outbound call may name although they resolve to a private
       # address (a model server in the same network), a JSON list.
