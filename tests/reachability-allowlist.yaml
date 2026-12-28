@@ -72,7 +72,7 @@ scopes_held:
     decided_by: owner to decide (platform-runtime support-access)
 
 # --- scopes the migrated roles hold vs scopes code names ----------------------
-scopes_checked:
+scopes_checked: []
 
 # --- ports the API container holds as None where deployed ---------------------
 api_ports_wired:

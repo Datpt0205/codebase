@@ -34,8 +34,10 @@ you prepare it, give the exact command and read the result.
 
 - **New host**: clone the repository, point `DEPLOY_DIR` at it, copy
   `.env.example` to `.env` and replace every `change-me`, set the three
-  hostnames (ADR 0009), then a release as above. `deploy.yml` needs a runner
-  with the environment's label.
+  hostnames (ADR 0009), then a release as above. Then
+  `scripts/deploy.sh setup-code <environment>` prints a one-time link: the
+  customer's administrator opens it and makes the first account. `deploy.yml`
+  needs a runner with the environment's label.
 - **Backup**: `scripts/backup_postgres.sh` from cron, with `MINIO_ENDPOINT` on
   ANOTHER machine. Its header lists what it does not hold: Keycloak's database,
   stored files, Qdrant. Prove it: restore once on a host not in use
