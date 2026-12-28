@@ -1,12 +1,14 @@
 # AI-SDLC: one person, a team of agents
 
 **State (2026-12-28):** the process, its skills, judges, templates, check and
-worked example exist (ADR 0038, Proposed). Tested: the check
-(`apps/api/tests/unit/test_sdlc.py`; 17 guards broken one by one, each turned a
-test red). Tried once each, on a copy of the example with six planted faults:
-`po-reviewer` (4 of 4 found) and `tech-lead` (2 of 2), a small-model run; they
-also found real gaps in the example, since fixed. Not tried: the maker skills,
-`spec-verifier`, `security-reviewer`, anything on a real product.
+worked example exist (ADR 0038, Proposed). One agent rehearsed steps 1 to 7 on
+an invented product, from a fictional survey to a first built ticket. It did
+not pass gate A or B, and that is what it was for: a PO judge with no bar
+failed the specs three times with new points each time, adopted defaults had no
+legal source, access tickets could not exist, and nothing refused building
+ahead of the gates. Each is fixed; the PO judge then ran again on the same specs
+with the bar in place. Not tried: `ops-release`, `uat-handover`, the prototype
+and research steps, a real product, a real customer.
 
 ## Next
 
@@ -15,6 +17,13 @@ also found real gaps in the example, since fixed. Not tried: the maker skills,
 2. Measure per product: days per step, findings per judge that were right,
    defects that reached the customer. Without these nobody can say the process
    is faster.
+
+3. Bring the platform code up to date from the product it was extracted from, in
+   reviewed batches, each cleaned of customer names before it is public: runtime,
+   platform and migrations, web and `@dw/ui`, then operations. The skills here
+   are ahead of the code they work on.
+4. Run `make seed-dev` and one real deploy with `scripts/deploy.sh`: both are
+   tested on their logic only.
 
 ## Decisions owed
 
@@ -26,3 +35,10 @@ also found real gaps in the example, since fixed. Not tried: the maker skills,
 ## Slice log
 
 - 2026-12-28: rule, 12 skills, 4 judges, templates, `scripts/sdlc.py`, guides.
+- 2026-12-28: one guide (`docs/sdlc/huong-dan.md`) in place of five; ten lessons
+  from real work put into the role skills and `failure-modes.md` #1.
+- 2026-12-28: `ops-release` (the DevOps role), workflow patterns for discovery,
+  the bar for "Phải sửa", gates checked by `scripts/sdlc.py`. `deploy.sh` takes a
+  commit and waits for health; backups run under cron (`scripts/test_deploy.sh`).
+- 2026-12-28: a generated context's route takes the verified caller, and
+  `test_routes_need_identity.py` fails any route that answers without a token.

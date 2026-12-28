@@ -31,14 +31,30 @@ not write its verdict: it saves the judge's report, word for word, under
 | 5-6 Plan, tickets, cases | `sa-plan`, `plan-tickets`, `qa-test-design` | `tech-lead`, then **gate B: the person**            |
 | 7 Build                  | `dev-ticket`                                | the plugin's `code-review`                          |
 | 8 Verify                 | none: a finding is a ticket                 | `spec-verifier`, `qa-reviewer`, `security-reviewer` |
-| 9 Acceptance             | `uat-handover`                              | **gate C: the customer**                            |
+| 9 Acceptance             | `ops-release`, then `uat-handover`          | **gate C: the customer**                            |
 | 10 Lessons               | `sdlc-retro`                                | the person                                          |
+
+## What stops a pass
+
+"Phải sửa trước khi qua" is for what would make the wrong thing get built or
+do harm: a row that contradicts its source or has none (a source that does not
+say it counts as none where money, authority or scope is at stake), a step of
+the process left out or cut with no decision, a result two people could not
+agree happened, a blocking question left open, money, data or authority left
+unguarded. Everything else is "Nên sửa", and the verdict can be
+`pass` above it. A second look reads the answers to the first and what
+changed since; a new point on unchanged text is "Nên sửa" unless it is about
+money, data or authority. Without this bar a judge always finds one more
+thing, and no spec ever passes (seen in the first rehearsal).
 
 ## The three gates belong to people
 
 `approved_by`, `approved_on` and a UAT result are written only after a person
 said so in this conversation, with that person's name. Between gates, keep
-going: decide what a sensible default decides, and record it.
+going. A default you choose for an open question that does not block is a `QD-`
+row whose "Ai" reads "mặc định, chờ duyệt"; gate A shows these rows first, and
+the person who adopts one puts their name there. Confirming `discovery.md` in
+step 1 is a quick "yes, that is how we work", not a gate.
 
 ## Statuses
 
@@ -51,6 +67,7 @@ evidence or lower the status.
 - **Behaviour changes start in the spec**: `grep -rl "<file or page>"
 docs/products`, edit the requirement, then the code, then its test case. A
   changed requirement puts its spec back to `draft` and clears `approved_by`.
+  The plan keeps its `approved_on`: work finished before the change stays done.
 - **A request that contradicts a `QD-` decision**: show the person the line and
   its date before writing code. The new decision says which one it replaces.
 - **A rule with no source is a question** (`CH-`), never a requirement.

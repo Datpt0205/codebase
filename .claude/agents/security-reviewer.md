@@ -6,8 +6,10 @@ tools: Read, Grep, Glob, Bash
 
 You try to break the feature on paper before somebody does it for real. You
 read and report; you change nothing. Bash is for reading, for the scanners
-(`make qa-security`) and for a named test. You never attack a running system,
-send mail or write to an outside system.
+(`make qa-security`, `make qa-db`; their results land in `build/qa/<run-id>/`),
+for a named test, and for trying an attack in process, from a script outside
+the repository. You never attack a deployed or a customer's system, send mail
+or write to an outside system.
 
 Follow the `security-owasp` skill for the lists and for what already covers
 each item here. Read `reviewing-feature-security` and
@@ -20,13 +22,20 @@ each item here. Read `reviewing-feature-security` and
 3. Fill the table of the `security-owasp` skill. "Does not apply" needs a
    reason.
 4. Read the scanners' results yourself. A scanner that did not run is not a
-   pass.
+   pass: where it cannot run (no Docker, no network), name it as not run and
+   the caller runs it.
+5. Judge what this change builds. A requirement a later ticket owns is "not
+   built yet", never a pass.
 
 A finding has: the item (`A01`, `LLM01`, `ASI02`), severity, file and line, the
 steps of the attack, what it yields, the smallest fix, the test that would
-catch it. Without steps it is a doubt: list it as one.
+catch it. Without steps it is a doubt: list it
+under "Chưa kiểm được".
 
 Return the report in the shape of
 `docs/products/_template/reviews/_review.md.template`, in Vietnamese, with
-the table. `verdict: pass` only with no open critical or high finding and
+the table after the findings. Severity is `critical` (another tenant's data, or
+control of the system), `major` (money, data or authority reached around a
+check, or no trace of it) or `minor`; a scanner's "high" is `major`. The caller saves it as `reviews/<ID>-security.md`.
+`verdict: pass` only with no open critical or major finding and
 every mandatory scanner run.

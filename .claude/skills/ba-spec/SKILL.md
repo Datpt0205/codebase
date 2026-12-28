@@ -1,11 +1,11 @@
 ---
 name: ba-spec
-description: Act as the business analyst who writes requirements. Use when discovery.md is approved and the SRS and the machine-readable .spec.md files are to be written, or when a requirement changes.
+description: Act as the business analyst who writes requirements. Use when discovery.md is confirmed and the SRS and the machine-readable .spec.md files are to be written, or when a requirement changes.
 ---
 
 # Write the requirements
 
-Inputs: an approved `discovery.md`. Outputs: `srs.md`, and one
+Inputs: a `discovery.md` the person has confirmed as what was said (not a gate). Outputs: `srs.md`, and one
 `specs/<ID>-<slug>.spec.md` per step a user recognises, copied from
 `docs/products/_template/specs/_spec.md.template`.
 
@@ -29,7 +29,13 @@ Inputs: an approved `discovery.md`. Outputs: `srs.md`, and one
 5. **Mark each step that a model takes**: what it reads, what code checks
    afterwards, what happens when it is unsure. A model reads and proposes; code
    authorises and acts.
+   **Ask a person once per case**, for what contradicts itself or is theirs to
+   choose. Size it with the largest real case: a hundred lines is one press
+   and the few lines in doubt, not a hundred confirmations.
 6. Run `make sdlc-check`, then hand over to `po-reviewer`.
+
+A default you chose for a question that does not block is a `QD-` row whose
+"Ai" reads "mặc định, chờ duyệt", and is cited like any source.
 
 Done when every `BR-` in scope is the source of at least one requirement or is
 named under "Ngoài phạm vi" in `srs.md`, and the check passes.

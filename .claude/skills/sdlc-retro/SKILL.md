@@ -20,7 +20,10 @@ earned.
 5. **Record technology choices** with their measured numbers and date in
    `.claude/skills/sa-plan/references/technology-fit.md`, when the numbers
    would change someone's next choice.
-6. **Remove one rule** that nobody needed this time. Rules that only grow stop
+6. **Keep what the business taught**: a step, exception or question that the
+   next worker of the same kind would need goes to
+   `.claude/skills/ba-discovery/references/workflow-patterns.md`, neutral.
+7. **Remove one rule** that nobody needed this time. Rules that only grow stop
    being read.
 
 Done when no row's "Đưa vào đâu" is empty.

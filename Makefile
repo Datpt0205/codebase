@@ -66,6 +66,9 @@ db-migrate: ## Run database migrations (alias: migrate)
 
 migrate: db-migrate ## Alias for db-migrate
 
+seed-dev: ## Demo tenants and users, each with a login (local only; needs infra-up, migrate)
+	bash -c 'set -a; . ./.env; set +a; uv run python scripts/seed_dev.py && uv run python scripts/keycloak_dev_users.py'
+
 # ---------------------------------------------------------------------- dev --
 dev: ## Run API + worker + web locally (infra must be up)
 	bash scripts/dev.sh
@@ -104,8 +107,9 @@ test-architecture: ## Import-boundary + declared-dependency checks
 test-contract: ## API/event/tool contract tests
 	uv run pytest -m contract || test $$? -eq 5  # exit 5 = no tests collected yet
 
-test-hooks: ## Coding-agent harness hooks (.claude/hooks) against throwaway repos
+test-hooks: ## Agent hooks, deploy and backup scripts, against throwaway repos
 	bash scripts/test_claude_hooks.sh
+	bash scripts/test_deploy.sh
 
 test-e2e: ## End-to-end vertical slice tests (requires full stack)
 	uv run pytest -m e2e || test $$? -eq 5

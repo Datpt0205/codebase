@@ -20,6 +20,12 @@ each that applies:
 | chéo công ty | another tenant's id answers as if it did not exist                                    |
 | AI           | instructions hidden in the input, no evidence, two readings possible, the model down  |
 
+Where people write to the worker, by mail or chat, at least one `AI` case per
+flow is written as they really write: the request arrives in the third
+message, is corrected halfway, answers a question with a question, or names
+another case in passing. Straight-line input passes everything and proves
+little.
+
 - **Kết quả mong đợi** is what a person or a query sees, with the value.
 - **Cách chạy** starts as `chưa`. Automate at the lowest level that can see the
   failure: a rule in a unit test, a policy of the database in an integration

@@ -12,7 +12,9 @@ Output: `docs/products/<product>/uat.md`, and the SRS from
    should see: the steps they press, in the words on the screen, with the data
    to use. Cover every live requirement; one row may cover several.
 2. **Rehearse it** on the acceptance environment as the customer's role, with
-   the customer's kind of data. Everything that fails here is a ticket, not a
+   the customer's kind of data. Read each switch as it is **in force for
+   this tenant** on that environment: a default in the repository does not
+   reach a tenant with its own version. Everything that fails here is a ticket, not a
    surprise in the meeting.
 3. **Agree the rules before the meeting**: what counts as passed, how many
    minor faults may stay open and until when, who signs.

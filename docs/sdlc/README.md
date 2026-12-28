@@ -1,16 +1,18 @@
-# Làm Digital Worker với một đội agent
+# Người điều phối bắt đầu ở đây
 
-Một người điều khiển, các agent làm việc của BA, PO, UX/UI, SA, tech lead, dev, tester và người soi bảo mật. Bộ này dùng chung cho mọi khách hàng.
+Cách làm, cách làm việc với khách và bài học: [huong-dan.md](huong-dan.md). Trang này chỉ nói cách điều khiển đội agent trong repo.
 
-| Tài liệu                                                  | Ai đọc                                   | Trả lời câu hỏi gì                                  |
-| --------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------- |
-| [1. Tổng quan cách làm](01-tong-quan.md)                  | người quản lý, người mới vào đội         | Mười bước là gì, ai làm, người phải quyết ở đâu     |
-| [2. Khảo sát và viết yêu cầu](02-khao-sat-va-yeu-cau.md)  | người làm việc với khách ở giai đoạn đầu | Hỏi khách gì, ghi thế nào để người và máy cùng hiểu |
-| [3. Nghiệm thu và bàn giao](03-nghiem-thu-va-ban-giao.md) | người dẫn buổi nghiệm thu                | Chuẩn bị gì, thế nào là đạt, bàn giao những gì      |
-| [4. Bộ tài liệu cho agent](04-tai-lieu-cho-agent.md)      | người vận hành đội agent                 | Agent đọc gì, sửa ở đâu khi nó làm sai              |
-| [5. Chọn công nghệ theo khách](05-chon-cong-nghe.md)      | SA, tech lead, người bán hàng            | Khi nào dùng API, computer use, model và SDK nào    |
+## Cần có, cài một lần
 
-**Bắt đầu:** mở Claude Code trong repo, gõ `/sdlc`. Hoặc:
+- Git (Windows: kèm Git Bash), GNU make, Docker có Compose, [uv](https://docs.astral.sh/uv/), Node 22 và pnpm, Claude Code.
+- Bộ skill của Matt Pocock, cài riêng cho từng bản tải về của repo: `claude plugin install mattpocock-skills@claude-plugins-official --scope project`. Gõ `claude plugin list` phải thấy "enabled".
+- Phần mềm chạy trên máy mình: làm theo "Getting started" trong [README](../../README.md), tới bước đăng nhập được bằng người dùng mẫu.
+
+Chỉ khảo sát và viết yêu cầu thì cần Git, make, uv và Claude Code, chưa cần Docker.
+
+## Bắt đầu
+
+Mở Claude Code trong repo, gõ `/sdlc`. Hoặc:
 
 ```bash
 make sdlc-new NAME=don-nghi-phep   # tạo bộ tài liệu trống
@@ -18,4 +20,46 @@ make sdlc-status                   # đang ở đâu, bước kế là gì
 make sdlc-check                    # chỗ nào đứt dấu vết
 ```
 
-Bản đã điền sẵn để xem: [example](example/). Luật cho agent: [.claude/rules/sdlc.md](../../.claude/rules/sdlc.md).
+Bản đã điền sẵn để xem: [example](example/). Luật cho agent, và ai làm ai soi ở từng bước: [.claude/rules/sdlc.md](../../.claude/rules/sdlc.md).
+
+## Bạn ở vai nào thì mở gì trước
+
+| Vai            | Mở đầu tiên                                                                                                         | Lệnh hoặc skill hay dùng                                         |
+| -------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Kinh doanh, BA | [huong-dan.md](huong-dan.md) phần 6, [bản khảo sát mẫu](example/products/leave-requests/discovery.md)               | `ba-discovery`, `ba-spec`, `make sdlc-srs NAME=…`                |
+| SA, tech lead  | [CLAUDE.md](../../CLAUDE.md), [phương án mẫu](example/products/leave-requests/plan.md)                              | `sa-plan`, `plan-tickets`                                        |
+| Dev            | [README](../../README.md) "Getting started" và "Adding a bounded context", một ticket mẫu trong [example](example/) | `make new-context NAME=…`, `dev-ticket`, `make ci`               |
+| UX/UI          | [DESIGN.md](../../DESIGN.md), [bản giao diện mẫu](example/products/leave-requests/ux.md)                            | `ux-brief`, `product-design-engineering`                         |
+| Tester         | [QUALITY.md](../../QUALITY.md), [test case mẫu](example/products/leave-requests/test-cases.md)                      | `qa-test-design`, `make qa-list`                                 |
+| DevOps         | [README](../../README.md) "Environments", `infra/compose/`                                                          | `ops-release`, `scripts/deploy.sh`, `scripts/backup_postgres.sh` |
+| Bảo mật        | [CLAUDE.md](../../CLAUDE.md) "Tenancy and authorization", skill `security-owasp`                                    | `make qa-security`, agent `security-reviewer`                    |
+
+Mỗi Digital Worker mới gồm hai phần: hồ sơ ở `docs/products/<tên>/` và code ở `packages/python/dw_<tên>/`. Tên đầu dùng gạch ngang, tên sau dùng gạch dưới: `don-nghi-phep` và `dw_don_nghi_phep`. Phần còn lại của repo là bộ khung dùng chung.
+
+## Agent đọc gì
+
+| Loại        | Giống như                        | Khi nào agent đọc                           | Nằm ở                  |
+| ----------- | -------------------------------- | ------------------------------------------- | ---------------------- |
+| Hiến pháp   | Nội quy công ty                  | Mọi phiên làm việc                          | `CLAUDE.md`            |
+| Rule        | Quy định của phòng               | Mọi phiên, hoặc khi đụng vào phần liên quan | `.claude/rules/`       |
+| Skill       | Sổ tay nghề của một vai          | Khi làm đúng việc đó                        | `.claude/skills/`      |
+| Agent       | Một đồng nghiệp được mời vào soi | Khi được gọi                                | `.claude/agents/`      |
+| Hồ sơ dự án | Hồ sơ của một khách              | Khi làm dự án đó                            | `docs/products/<tên>/` |
+
+## Khi agent làm sai thì sửa ở đâu
+
+Sửa trong chat chỉ đúng được một lần. Đưa vào chỗ chắc nhất có thể, theo thứ tự:
+
+1. **Một bài kiểm tra tự báo lỗi.** Chắc nhất, vì không cần ai nhớ.
+2. **Một ô trong mẫu tài liệu,** để không ai quên điền.
+3. **Một bước trong skill** của vai đó. Viết ngắn, nói rõ thế nào là xong, kèm lý do.
+4. **Một rule** cho mọi phiên.
+
+Mỗi dự án nên bỏ bớt một luật không còn cần. Luật chỉ tăng thì cuối cùng không ai đọc, kể cả agent.
+
+## An toàn
+
+- Agent đọc file lạ và chạy được lệnh. Không để mật khẩu hay dữ liệu thật của khách trong tầm với của nó.
+- Đẩy code, triển khai và ba lần duyệt là việc của người.
+- Công cụ thêm vào phải ghim phiên bản và được đọc qua trước khi dùng.
+- Repo dùng chung không chứa thông tin khách. Có script chặn trước mỗi lần commit.

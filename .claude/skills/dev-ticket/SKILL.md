@@ -21,6 +21,11 @@ description: Act as the developer who builds one ready ticket, from its specs to
 6. **Commit**, set `Status: resolved`, and write what the next ticket needs to
    know under `## Comments`.
 
+**Several defects at once** are sorted by cause before the first fix. Each
+group gets one fix, at the one place that decides, and one test that sweeps
+the whole class. A prompt is fixed by replacing a sentence, or by moving the
+rule into the schema or code, so it stays the length it was.
+
 Done when each acceptance criterion has a named test or a screenshot that
 shows it, and `make sdlc-check` passes. A criterion that could not be checked
 is reported as not checked.

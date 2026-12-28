@@ -6,7 +6,8 @@ description: Act as the solution architect who chooses the technical approach fo
 # Choose the approach
 
 Output: `docs/products/<product>/plan.md`, and one ADR for each decision that
-is costly to reverse.
+is costly to reverse: in `docs/adr/`, or in the context's own `docs/adr/` once
+its package exists.
 
 1. **Fill the customer's environment** from
    [references/technology-fit.md](references/technology-fit.md). An unanswered
@@ -24,10 +25,13 @@ is costly to reverse.
 5. **Prove the riskiest assumption by running it**, small and time-boxed,
    before the plan rests on it (`failure-modes.md` #4). Record the command and
    what came out.
-6. **Fit it to the codebase**: which bounded context (`make new-context`),
+6. **Fit it to the codebase**: which bounded context (`make new-context`;
+   its name in snake_case, so product `leave-requests` is `leave_requests`),
    ports, tables, screens, model steps. A replaceable technology sits behind a
    port. Tenant isolation, authorisation, approval, audit and evidence checks
-   are not replaceable (`CLAUDE.md`).
+   are not replaceable (`CLAUDE.md`). Every new
+   setting has a default the flow runs on, and the plan says how it reaches a
+   tenant that already keeps its own version of those settings.
 7. **Name the test points**, as few and as high as possible.
 8. **State the security and performance consequences** of the choice, in
    numbers where there are any.

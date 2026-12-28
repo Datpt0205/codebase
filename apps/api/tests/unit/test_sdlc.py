@@ -145,6 +145,49 @@ def test_a_blocking_question_holds_the_approval_until_it_is_answered(record: Pat
     assert _said(record) == ""
 
 
+def test_a_default_nobody_adopted_holds_the_approval(record: Path) -> None:
+    _row(record, FIND, "QD-01", _set(2, "mặc định, chờ duyệt"))
+    assert "approved while QD-01 is a default nobody adopted" in _said(record)
+    _row(record, FIND, "QD-01", _set(2, "Nhân sự C"))
+    assert _said(record) == ""
+
+
+def test_only_a_persons_ticket_may_cover_no_requirement(record: Path) -> None:
+    path = record / TICKET
+    bare = re.sub(r"^Covers:.*$", "Covers:", path.read_text(encoding="utf-8"), flags=re.MULTILINE)
+    path.write_text(bare, encoding="utf-8")
+    assert "a ticket names the requirements it covers" in _said(record)
+    human = re.sub(r"^Status:.*$", "Status: ready-for-human", bare, flags=re.MULTILINE)
+    path.write_text(human, encoding="utf-8")
+    assert "a ticket names the requirements it covers" not in _said(record)
+
+
+@pytest.mark.parametrize(
+    ("file", "said"),
+    [(SPEC, "claimed while NP-01 is not approved"), (PLAN, "claimed while plan.md is not")],
+)
+def test_nobody_builds_before_the_gates(record: Path, file: str, said: str) -> None:
+    path = record / TICKET
+    text = path.read_text(encoding="utf-8")
+    path.write_text(re.sub(r"(?m)^Status:.*$", "Status: claimed", text), encoding="utf-8")
+    assert "claimed while" not in _said(record)
+    _edit(record, file, "status: approved", "status: draft")
+    assert said in _said(record)
+
+
+def test_work_cannot_be_finished_around_the_gates(record: Path) -> None:
+    said = "resolved while plan.md was never approved"
+    ticket = record / TICKET
+    done = re.sub(r"(?m)^Status:.*$", "Status: resolved", ticket.read_text(encoding="utf-8"))
+    ticket.write_text(done, encoding="utf-8")
+    _edit(record, PLAN, "status: approved", "status: draft")
+    assert said not in _said(record)
+    path = record / PLAN
+    text = path.read_text(encoding="utf-8")
+    path.write_text(re.sub(r"(?m)^approved_on:.*$", "approved_on:", text), encoding="utf-8")
+    assert said in _said(record)
+
+
 def test_a_named_test_must_exist(record: Path, tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     (repo / "tests").mkdir(parents=True)

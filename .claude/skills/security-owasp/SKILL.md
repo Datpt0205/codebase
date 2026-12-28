@@ -16,14 +16,23 @@ those lead all three lists. Both halves are needed.
 
 ## Steps
 
-1. Run `make qa-security`. A suite that did not run is reported as not run.
+1. Run `make qa-security` (secrets in the branch's history, code patterns,
+   dependencies) and `make qa-db` (tenant isolation, grants). Read the image
+   scan in CI's container job: the lane has none. A suite that did not run is
+   reported as not run.
 2. Fill one row per item: applies or why not; the control and its file; the
-   negative test that goes red without it; the result.
-3. Probe the running test stack, never a customer's: `make qa-api` for the
-   API, and the AI cases of `test-cases.md` through `make qa-ai`.
-4. Each gap is a ticket with its severity.
+   negative test that goes red without it; the result. Items that do not apply
+   for one same reason share a row.
+3. Probe the local test stack, or the app in process when none runs; never a
+   deployed or a customer's. `make qa-api` only reads:
+   it finds crashes and wrong shapes, not a missing permission, so each `quyền`
+   and `chéo công ty` case needs its own test. `make qa-ai` runs the eval
+   datasets: an `AI` case of `test-cases.md` counts once it is in one.
+4. Each gap is a ticket with its severity: `critical`, `major` or `minor`, the
+   scale of `security-reviewer`. A risk somebody accepts is their row, with a name
+   and a date, under "Rủi ro chấp nhận" of the review.
 
-Done when all thirty items have a row and each control named was opened.
+Done when all thirty items are in a row and each control named was opened.
 
 ## Web applications, 2025
 

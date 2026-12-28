@@ -14,6 +14,9 @@ Output: `docs/products/<product>/ux.md`. Building the screens later follows
 3. **Write each screen's states**: loading, empty, error, no permission,
    waiting (on whom, where), done. Empty is a normal day, so say what comes
    next.
+   Show what the person acts on; the explanation and the detail open on a
+   click. A wait names who has it and on which screen. Ids and codes stay in
+   the log.
 4. **Show the worker's reading as a proposal**: the value, where it was read
    from, and how sure. A person tells it from a checked fact at a glance.
 5. **Reuse first**: `@dw/ui`, then `antd`. All products share one theme, one

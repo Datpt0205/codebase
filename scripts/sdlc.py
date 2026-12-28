@@ -62,6 +62,7 @@ MANUAL: Final = "tay"
 NOT_YET: Final = "chưa"
 PASSED: Final = "đạt"
 DROPPED: Final = "Bỏ ("
+PROPOSED: Final = "chờ duyệt"
 
 _PRODUCT: Final = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 _SPEC_NAME: Final = re.compile(r"^([A-Z]{2,4}-\d{2})-[a-z0-9]+(?:-[a-z0-9]+)*\.spec\.md$")
@@ -161,6 +162,13 @@ class Product:
         return known | {r[0] for r in _rows(self.srs[1], r"NFR-\d{2}")}
 
     @cached_property
+    def proposed(self) -> set[str]:
+        """Decisions nobody has made yet: a default an agent chose, no name on it."""
+        return {
+            r[0] for r in _rows(self.discovery[1], r"QD-\d{2}") if PROPOSED in _cell(r, 2).lower()
+        }
+
+    @cached_property
     def questions(self) -> dict[str, bool]:
         """Each question, and whether it is open AND blocks: asked, not answered."""
         return {
@@ -251,9 +259,15 @@ class Product:
                         self._say(spec.path, f"{row[0]} cites {source}, which does not exist")
             for question in set(_QUESTION.findall(spec.body)) - set(self.questions):
                 self._say(spec.path, f"{question} is not in discovery.md")
-        for path, _, covers in self.tickets:
-            if not covers:
+        for path, status, covers in self.tickets:
+            if not covers and status != "ready-for-human":
                 self._say(path, "a ticket names the requirements it covers (Covers:)")
+            if status == "claimed":
+                self._ready(path, {req.split(".")[0] for req in covers})
+            # Not the spec's own approval: a changed requirement clears that one,
+            # and the work it had already passed stays done.
+            if status == "resolved" and covers and not self.plan[0].get("approved_on"):
+                self._say(path, "resolved while plan.md was never approved (gate B)")
             for req in set(covers) - known:
                 self._say(path, f"covers {req}, which no spec has")
         for name, rows in (("test-cases.md", self.cases), ("uat.md", self.uat)):
@@ -273,6 +287,14 @@ class Product:
             for test in tests:
                 if not self._test_exists(test["file"], test["name"]):
                     self._say("test-cases.md", f"{case[0]}: no test {test['file']}::{test['name']}")
+
+    def _ready(self, ticket: Path, wanted: set[str]) -> None:
+        """Work starts after both gates."""
+        for spec in self.specs:
+            if spec.id in wanted and not spec.at_least("approved"):
+                self._say(ticket, f"claimed while {spec.id} is not approved (gate A)")
+        if self.plan[0].get("status") != "approved":
+            self._say(ticket, "claimed while plan.md is not approved (gate B)")
 
     def _test_exists(self, file: str, name: str) -> bool:
         for root in ("packages", "apps", "tests"):
@@ -303,6 +325,9 @@ class Product:
             for question in sorted(set(_QUESTION.findall(spec.body))):
                 if self.questions.get(question):
                     say(spec.path, f"{spec.status} while {question} blocks and has no answer")
+            cited = {s for row in spec.rows for s in _SOURCE.findall(_cell(row, 3))}
+            for decision in sorted(cited & self.proposed):
+                say(spec.path, f"{spec.status} while {decision} is a default nobody adopted")
             for row in spec.rows:
                 if any(_cell(row, i) in _BLANK for i in (1, 2)):
                     say(spec.path, f"{spec.status} while {row[0]} is not written")
@@ -355,7 +380,7 @@ class Product:
     def next_step(self) -> str:
         """The first thing missing, in the order of `.claude/rules/sdlc.md`."""
         if self.discovery[0].get("status") != "approved":
-            return "1 discovery: skill ba-discovery, then a person approves discovery.md"
+            return "1 discovery: skill ba-discovery, then the person confirms discovery.md"
         if not self.specs:
             return "2 requirements: skill ba-spec"
         for spec in self.specs:
@@ -376,7 +401,7 @@ class Product:
             if spec.status == "approved":
                 return f"8 verify {spec.id}: agents spec-verifier, qa-reviewer, security-reviewer"
             if spec.status == "verified":
-                return f"9 GATE C, {spec.id}: skill uat-handover, a person at the customer accepts"
+                return f"9 GATE C, {spec.id}: skills ops-release, uat-handover; customer accepts"
         return "10 lessons: skill sdlc-retro"
 
     def summary(self) -> str:

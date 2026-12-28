@@ -69,7 +69,7 @@ everything that can fire: jobs, triggers and the procedures both call. A check o
 database creates on its own. Where the truth lives in a running system, ask the
 running system — `test_rls_coverage.py` walks `pg_class`, partitions included.
 
-## 1. Declared, and nobody reads it (found 10×)
+## 1. Declared, and nobody reads it (found 11×)
 
 `autonomy_level` was declared, validated and read by **nothing** — a worker at A4
 paused exactly as often as one at A0. `approval_policy: conditional` was accepted
@@ -92,6 +92,12 @@ step failed as a corrupt archive while scanning nothing. It had been reported as
 "trivy is wired into CI" on the strength of reading the workflow file. The same
 question applies to a pipeline step as to a field — who runs this, and did you
 watch it run?
+
+The eleventh was a default. New kinds of write shipped switched on in `configs/`,
+and the tenants who kept their own version of that setting never received them:
+a kind their version does not name is off, which is the safe side, and for up to
+nine days the work was reported as live. **Ask** also: what is in force for THIS
+tenant, read from the running system?
 
 ## 2. One fact, two copies, and they drift (found 4×)
 

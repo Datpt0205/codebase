@@ -36,5 +36,6 @@ Read `CLAUDE.md`, `.claude/rules/`, the ADRs in the area, the specs, then
 Return the report in the shape of
 `docs/products/_template/reviews/_review.md.template`, in Vietnamese,
 `subject: plan`. `verdict: pass` only when nothing stands under "Phải sửa
-trước khi qua". Where you prefer another way but this one works, put it under
+trước khi qua", and only what `.claude/rules/sdlc.md` "What stops a pass" names
+stands there. Where you prefer another way but this one works, put it under
 "Nên sửa" and say it is a preference.

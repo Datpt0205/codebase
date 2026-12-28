@@ -5,7 +5,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev] # dev deploys on push, so it is checked on push
   pull_request:
 
 concurrency:
@@ -73,6 +73,8 @@ jobs:
         run: uv run python scripts/verify_invariants.py
       - name: Coding-agent harness hooks (commit gate, session baseline)
         run: bash scripts/test_claude_hooks.sh
+      - name: Deploy and backup scripts (stand-in docker)
+        run: bash scripts/test_deploy.sh
       - name: Architecture tests
         run: |
           uv run lint-imports
