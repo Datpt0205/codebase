@@ -242,7 +242,7 @@ async def _call(
     body: dict[str, Any] | None = None,
     params: dict[str, str] | None = None,
 ) -> httpx.Response:
-    token = DevTokenVerifier(SECRET).issue("dev|approver", email="approver@fpt.com")
+    token = DevTokenVerifier(SECRET).issue("dev|approver", email="approver@example.com")
     headers = {
         "Authorization": f"Bearer {token}",
         "X-Tenant-Id": str(TENANT),

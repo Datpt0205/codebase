@@ -55,7 +55,11 @@ TENANT = uuid.uuid4()
 WORKSPACE = uuid.uuid4()
 PRINCIPAL = uuid.uuid4()
 TARGET = uuid.uuid4()
-GRANT_BODY = {"email": "newhire@fpt.com", "workspace_id": str(WORKSPACE), "role_keys": ["sales"]}
+GRANT_BODY = {
+    "email": "newhire@example.com",
+    "workspace_id": str(WORKSPACE),
+    "role_keys": ["sales"],
+}
 
 
 class FakeMembershipLookup:
@@ -178,7 +182,7 @@ def make_container(repo: CountingRepo, store: MemoryStore) -> ApiContainer:
 
 
 def headers(key: str | None = None) -> dict[str, str]:
-    token = DevTokenVerifier(SECRET).issue("dev|admin", email="admin@fpt.com")
+    token = DevTokenVerifier(SECRET).issue("dev|admin", email="admin@example.com")
     sent = {
         "Authorization": f"Bearer {token}",
         "X-Tenant-Id": str(TENANT),
@@ -217,7 +221,7 @@ async def test_the_same_key_with_a_different_body_is_a_conflict() -> None:
             await client.post("/api/v1/admin/members", json=GRANT_BODY, headers=headers("key-2"))
             clashing = await client.post(
                 "/api/v1/admin/members",
-                json={**GRANT_BODY, "email": "someone.else@fpt.com"},
+                json={**GRANT_BODY, "email": "someone.else@example.com"},
                 headers=headers("key-2"),
             )
 

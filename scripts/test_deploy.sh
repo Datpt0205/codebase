@@ -30,6 +30,9 @@ deploy() { : >"$CALLS"; OUT=$(PS="$1" bash "$HERE/deploy.sh" "${@:2}" 2>&1); RC=
 deploy "$UP" main uat
 check "three healthy apps are a deploy" 0 "all healthy" "$OUT" "$RC"
 check "uat carries the hosting overlay" 0 "docker-compose.uat.yml -f infra/compose/docker-compose.host.yml" "$(cat "$CALLS")" 0
+deploy "$UP" setup-code production
+check "the setup code runs as the migrator on the hosted stack" 0 "docker-compose.host.yml run --rm --no-deps -T" "$(cat "$CALLS")" "$RC"
+check "the setup code deploys nothing" 1 "" "$(grep ' up ' "$CALLS")" "$(grep -q ' up ' "$CALLS"; echo $?)"
 deploy "$UP" main production
 check "production carries the hosting overlay" 0 "docker-compose.prod.yml -f infra/compose/docker-compose.host.yml" "$(cat "$CALLS")" 0
 check "a branch is the remote's head" 0 "$SECOND" "$(git -C "$WORK/host" rev-parse HEAD)" 0

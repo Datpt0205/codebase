@@ -164,7 +164,7 @@ def _container(scopes: frozenset[str], *, broken: bool = False) -> ApiContainer:
 
 
 async def _get(container: ApiContainer) -> httpx.Response:
-    token = DevTokenVerifier(SECRET).issue("dev|buyer", email="buyer@fpt.com")
+    token = DevTokenVerifier(SECRET).issue("dev|buyer", email="buyer@example.com")
     headers = {
         "Authorization": f"Bearer {token}",
         "X-Tenant-Id": str(TENANT),
@@ -208,7 +208,7 @@ async def test_a_failing_source_is_named_and_the_rest_still_show() -> None:
 
 async def test_another_workspace_is_refused_before_any_source_is_asked() -> None:
     container = _container(DECIDER)
-    token = DevTokenVerifier(SECRET).issue("dev|buyer", email="buyer@fpt.com")
+    token = DevTokenVerifier(SECRET).issue("dev|buyer", email="buyer@example.com")
     app = create_app(container)
     async with LifespanManager(app):
         transport = httpx.ASGITransport(app=app)

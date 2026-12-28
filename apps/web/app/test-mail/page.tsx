@@ -219,10 +219,10 @@ function TestMailForm({
             { type: "email", message: "Email chưa đúng dạng" },
           ]}
         >
-          <Input placeholder="vd. longdb8@fpt.com" autoComplete="off" />
+          <Input placeholder="vd. ten.nguoi@congty.vn" autoComplete="off" />
         </Form.Item>
         <Form.Item name="from_name" label="Tên người gửi (không bắt buộc)">
-          <Input placeholder="vd. Anh Long (FPT)" />
+          <Input placeholder="vd. Chị Lan" />
         </Form.Item>
 
         <Typography.Title level={5}>Gửi tới</Typography.Title>

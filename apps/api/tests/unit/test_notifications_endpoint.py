@@ -100,7 +100,7 @@ def make_container(inbox: FakeInbox) -> ApiContainer:
 
 
 async def _call(container: ApiContainer, method: str, path: str) -> httpx.Response:
-    token = DevTokenVerifier(SECRET).issue("dev|member", email="member@fpt.com")
+    token = DevTokenVerifier(SECRET).issue("dev|member", email="member@example.com")
     headers = {
         "Authorization": f"Bearer {token}",
         "X-Tenant-Id": str(TENANT),

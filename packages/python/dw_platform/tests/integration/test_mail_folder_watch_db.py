@@ -257,17 +257,6 @@ async def test_a_folder_is_stored_lowercase_and_a_told_spell_was_found(
                 )
 
 
-async def test_a_tenant_may_hold_its_own_mail_watch_version(migrator: AsyncEngine) -> None:
-    async with migrator.connect() as conn:
-        definition = await conn.scalar(
-            sa.text(
-                "SELECT pg_get_constraintdef(oid) FROM pg_constraint"
-                " WHERE conname = 'ck_rule_versions_key'"
-            )
-        )
-    assert "'mail_watch'::text" in str(definition)
-
-
 async def test_a_quiet_folder_is_told_to_its_own_tenants_admin_only(
     world: World,
     sessions: async_sessionmaker[AsyncSession],

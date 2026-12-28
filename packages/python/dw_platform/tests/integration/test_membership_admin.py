@@ -136,13 +136,13 @@ async def _memberships_of(
 
 
 async def test_org_admin_grants_a_business_role_and_it_is_audited(app_engine: AsyncEngine) -> None:
-    user_id = await _sign_in(app_engine, "newhire@fpt.com")
+    user_id = await _sign_in(app_engine, "newhire@example.com")
     grant, _revoke = _handlers(app_engine)
 
     ref = await grant.handle(
         _admin_context(),
         GrantMembership(
-            email="newhire@fpt.com", workspace_id=ALPHA_WS, role_keys=frozenset({"member"})
+            email="newhire@example.com", workspace_id=ALPHA_WS, role_keys=frozenset({"member"})
         ),
     )
 
@@ -152,7 +152,7 @@ async def test_org_admin_grants_a_business_role_and_it_is_audited(app_engine: As
 
 
 async def test_a_plain_member_cannot_grant(app_engine: AsyncEngine) -> None:
-    await _sign_in(app_engine, "target@fpt.com")
+    await _sign_in(app_engine, "target@example.com")
     grant, _revoke = _handlers(app_engine)
     not_admin = AccessContext(
         tenant_id=ALPHA,
@@ -167,14 +167,14 @@ async def test_a_plain_member_cannot_grant(app_engine: AsyncEngine) -> None:
         await grant.handle(
             not_admin,
             GrantMembership(
-                email="target@fpt.com", workspace_id=ALPHA_WS, role_keys=frozenset({"member"})
+                email="target@example.com", workspace_id=ALPHA_WS, role_keys=frozenset({"member"})
             ),
         )
 
 
 async def test_org_admin_cannot_mint_an_administrative_role(app_engine: AsyncEngine) -> None:
     """No escalation: an Org Admin may not hand out platform_admin/org_admin."""
-    await _sign_in(app_engine, "crony@fpt.com")
+    await _sign_in(app_engine, "crony@example.com")
     grant, _revoke = _handlers(app_engine)
 
     for elevated in ("platform_admin", "org_admin"):
@@ -182,7 +182,7 @@ async def test_org_admin_cannot_mint_an_administrative_role(app_engine: AsyncEng
             await grant.handle(
                 _admin_context(),
                 GrantMembership(
-                    email="crony@fpt.com",
+                    email="crony@example.com",
                     workspace_id=ALPHA_WS,
                     role_keys=frozenset({elevated}),
                 ),
@@ -193,7 +193,7 @@ async def test_grant_into_another_tenants_workspace_is_refused(
     app_engine: AsyncEngine, migrator_engine: AsyncEngine
 ) -> None:
     """Tenant rail: an admin of alpha cannot place someone in beta's workspace."""
-    user_id = await _sign_in(app_engine, "outsider@fpt.com")
+    user_id = await _sign_in(app_engine, "outsider@example.com")
     beta, beta_ws = uuid.uuid4(), uuid.uuid4()
     async with migrator_engine.begin() as conn:
         await conn.execute(
@@ -206,23 +206,23 @@ async def test_grant_into_another_tenants_workspace_is_refused(
         )
     grant, _revoke = _handlers(app_engine)
 
-    with pytest.raises(NotFoundError, match="workspace"):
+    with pytest.raises(NotFoundError, match="không gian làm việc"):
         await grant.handle(
             _admin_context(),  # admin of alpha
             GrantMembership(
-                email="outsider@fpt.com", workspace_id=beta_ws, role_keys=frozenset({"member"})
+                email="outsider@example.com", workspace_id=beta_ws, role_keys=frozenset({"member"})
             ),
         )
     assert await _memberships_of(app_engine, user_id) == []
 
 
 async def test_revoke_removes_access(app_engine: AsyncEngine) -> None:
-    user_id = await _sign_in(app_engine, "leaver@fpt.com")
+    user_id = await _sign_in(app_engine, "leaver@example.com")
     grant, revoke = _handlers(app_engine)
     await grant.handle(
         _admin_context(),
         GrantMembership(
-            email="leaver@fpt.com", workspace_id=ALPHA_WS, role_keys=frozenset({"member"})
+            email="leaver@example.com", workspace_id=ALPHA_WS, role_keys=frozenset({"member"})
         ),
     )
 
@@ -251,12 +251,12 @@ async def test_org_admin_removes_no_other_admin_and_a_platform_admin_does(
 ) -> None:
     """The revoke rail, read from the database: the target's own
     membership in this workspace says it is an administrator."""
-    user_id = await _sign_in(app_engine, "colleague-admin@fpt.com")
+    user_id = await _sign_in(app_engine, "colleague-admin@example.com")
     grant, revoke = _handlers(app_engine)
     await grant.handle(
         _platform_admin_context(),
         GrantMembership(
-            email="colleague-admin@fpt.com",
+            email="colleague-admin@example.com",
             workspace_id=ALPHA_WS,
             role_keys=frozenset({"org_admin"}),
         ),
@@ -313,12 +313,12 @@ async def test_a_membership_in_another_tenant_reads_as_none(
 ) -> None:
     """Tenant rail on the read the revoke checks first: an admin of another
     tenant finds no membership of alpha's, and removes nothing."""
-    user_id = await _sign_in(app_engine, "alpha-only@fpt.com")
+    user_id = await _sign_in(app_engine, "alpha-only@example.com")
     grant, revoke = _handlers(app_engine)
     await grant.handle(
         _admin_context(),
         GrantMembership(
-            email="alpha-only@fpt.com", workspace_id=ALPHA_WS, role_keys=frozenset({"member"})
+            email="alpha-only@example.com", workspace_id=ALPHA_WS, role_keys=frozenset({"member"})
         ),
     )
     beta, beta_ws = uuid.uuid4(), uuid.uuid4()
@@ -364,14 +364,14 @@ async def _an_admin(engine: AsyncEngine, email: str) -> uuid.UUID:
 async def test_an_org_admin_gives_themselves_a_work_role_and_stays_admin(
     app_engine: AsyncEngine,
 ) -> None:
-    me = await _an_admin(app_engine, "self-admin@fpt.com")
+    me = await _an_admin(app_engine, "self-admin@example.com")
     grant, _revoke = _handlers(app_engine)
     myself = _admin_context().model_copy(update={"principal_id": me})
 
     await grant.handle(
         myself,
         GrantMembership(
-            email="self-admin@fpt.com",
+            email="self-admin@example.com",
             workspace_id=ALPHA_WS,
             role_keys=frozenset({"org_admin", "executive"}),
         ),
@@ -382,7 +382,7 @@ async def test_an_org_admin_gives_themselves_a_work_role_and_stays_admin(
     await grant.handle(
         myself,
         GrantMembership(
-            email="self-admin@fpt.com", workspace_id=ALPHA_WS, role_keys=frozenset({"member"})
+            email="self-admin@example.com", workspace_id=ALPHA_WS, role_keys=frozenset({"member"})
         ),
     )
     assert await _roles_in(app_engine, me) == {"org_admin", "member"}
@@ -393,13 +393,13 @@ async def test_an_org_admin_gives_themselves_a_work_role_and_stays_admin(
 async def test_an_org_admin_changes_another_admins_work_roles_and_not_their_admin_role(
     app_engine: AsyncEngine,
 ) -> None:
-    colleague = await _an_admin(app_engine, "other-admin@fpt.com")
+    colleague = await _an_admin(app_engine, "other-admin@example.com")
     grant, _revoke = _handlers(app_engine)
 
     await grant.handle(
         _admin_context(),
         GrantMembership(
-            email="other-admin@fpt.com",
+            email="other-admin@example.com",
             workspace_id=ALPHA_WS,
             role_keys=frozenset({"org_admin", "executive"}),
         ),
@@ -409,7 +409,7 @@ async def test_an_org_admin_changes_another_admins_work_roles_and_not_their_admi
     await grant.handle(
         _admin_context(),
         GrantMembership(
-            email="other-admin@fpt.com", workspace_id=ALPHA_WS, role_keys=frozenset({"member"})
+            email="other-admin@example.com", workspace_id=ALPHA_WS, role_keys=frozenset({"member"})
         ),
     )
     assert await _roles_in(app_engine, colleague) == {"org_admin", "member"}
@@ -419,7 +419,7 @@ async def test_an_org_admin_changes_another_admins_work_roles_and_not_their_admi
         await grant.handle(
             _admin_context(),
             GrantMembership(
-                email="other-admin@fpt.com",
+                email="other-admin@example.com",
                 workspace_id=ALPHA_WS,
                 role_keys=frozenset({"org_admin", "platform_admin"}),
             ),
@@ -430,7 +430,7 @@ async def test_an_org_admin_changes_another_admins_work_roles_and_not_their_admi
     await grant.handle(
         _platform_admin_context(),
         GrantMembership(
-            email="other-admin@fpt.com", workspace_id=ALPHA_WS, role_keys=frozenset({"member"})
+            email="other-admin@example.com", workspace_id=ALPHA_WS, role_keys=frozenset({"member"})
         ),
     )
     assert await _roles_in(app_engine, colleague) == {"member"}
@@ -441,7 +441,7 @@ async def test_an_admin_role_held_in_one_tenant_is_not_held_in_another(
 ) -> None:
     """What counts as held is read under the caller's tenant: beta's admin
     re-stating the org_admin a person holds in alpha is minting one in beta."""
-    user_id = await _an_admin(app_engine, "alpha-admin@fpt.com")
+    user_id = await _an_admin(app_engine, "alpha-admin@example.com")
     beta, beta_ws = uuid.uuid4(), uuid.uuid4()
     async with migrator_engine.begin() as conn:
         await conn.execute(
@@ -458,17 +458,19 @@ async def test_an_admin_role_held_in_one_tenant_is_not_held_in_another(
         await grant.handle(
             _admin_context(beta, beta_ws),
             GrantMembership(
-                email="alpha-admin@fpt.com",
+                email="alpha-admin@example.com",
                 workspace_id=beta_ws,
                 role_keys=frozenset({"org_admin", "member"}),
             ),
         )
     # Nor does beta's admin reach alpha's workspace.
-    with pytest.raises(NotFoundError, match="workspace"):
+    with pytest.raises(NotFoundError, match="không gian làm việc"):
         await grant.handle(
             _admin_context(beta, beta_ws),
             GrantMembership(
-                email="alpha-admin@fpt.com", workspace_id=ALPHA_WS, role_keys=frozenset({"member"})
+                email="alpha-admin@example.com",
+                workspace_id=ALPHA_WS,
+                role_keys=frozenset({"member"}),
             ),
         )
     assert await _memberships_of(app_engine, user_id) == [(ALPHA, ["org_admin"])]
@@ -484,7 +486,7 @@ async def test_a_service_accounts_roles_are_changed_by_a_platform_admin_only(
                 id=user_id,
                 subject=f"service|grant-lane|{ALPHA}",
                 display_name="Lane",
-                email="grant-lane@fpt.com",
+                email="grant-lane@example.com",
             )
         )
         await conn.execute(
@@ -499,7 +501,7 @@ async def test_a_service_accounts_roles_are_changed_by_a_platform_admin_only(
         )
     grant, _revoke = _handlers(app_engine)
     asked = GrantMembership(
-        email="grant-lane@fpt.com", workspace_id=ALPHA_WS, role_keys=frozenset({"executive"})
+        email="grant-lane@example.com", workspace_id=ALPHA_WS, role_keys=frozenset({"executive"})
     )
 
     with pytest.raises(PermissionDeniedError, match="tài khoản dịch vụ"):

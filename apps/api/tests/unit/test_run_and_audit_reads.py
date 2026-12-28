@@ -246,7 +246,7 @@ def make_container(
 async def _get(
     container: ApiContainer, path: str, params: dict[str, str] | None = None
 ) -> httpx.Response:
-    token = DevTokenVerifier(SECRET).issue("dev|reader", email="reader@fpt.com")
+    token = DevTokenVerifier(SECRET).issue("dev|reader", email="reader@example.com")
     headers = {
         "Authorization": f"Bearer {token}",
         "X-Tenant-Id": str(TENANT),

@@ -130,7 +130,7 @@ async def _upload(
     membership: FakeMembershipLookup | None = None,
     filename: str = "bien-ban.txt",
 ) -> httpx.Response:
-    token = DevTokenVerifier(SECRET).issue("dev|member", email="member@fpt.com")
+    token = DevTokenVerifier(SECRET).issue("dev|member", email="member@example.com")
     app = create_app(_container(storage, membership))
     async with LifespanManager(app):
         transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)

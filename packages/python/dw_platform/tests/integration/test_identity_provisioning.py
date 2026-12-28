@@ -112,7 +112,7 @@ async def test_a_new_identity_gets_no_membership_by_default(app_engine: AsyncEng
 async def test_email_links_a_keycloak_login_to_the_imported_user(
     app_engine: AsyncEngine, migrator_engine: AsyncEngine
 ) -> None:
-    """The SugarCRM importer creates people as ``sugar:<name>`` and their records
+    """The CRM importer creates people as ``crm:<name>`` and their records
     hang off that user id. When they later sign in through Keycloak — a different
     subject, the same email — they must land on their own account, not a fresh
     empty one (and not crash on the unique email)."""
@@ -121,22 +121,22 @@ async def test_email_links_a_keycloak_login_to_the_imported_user(
     # The importer's user: its own subject/issuer, a real email.
     imported = await bootstrap.bootstrap(
         _Identity(
-            subject="sugar:tuanbta@fpt.com",
-            email="tuanbta@fpt.com",
-            issuer="sugarcrm",
-            name="Tuan Bui Trieu Anh",
+            subject="crm:minh.le@example.com",
+            email="minh.le@example.com",
+            issuer="crm",
+            name="Minh Le",
         )
     )
     # Their workspace + records would reference this user id.
-    await _grant_membership_in_new_tenant(migrator_engine, imported.principal_id, slug="fis")
+    await _grant_membership_in_new_tenant(migrator_engine, imported.principal_id, slug="acme")
 
-    # Tuan signs in through Keycloak: same email, Keycloak's own subject/issuer.
-    login = await bootstrap.bootstrap(_Identity(subject="kc-sub-abc", email="TuanBTA@fpt.com"))
+    # Minh signs in through Keycloak: same email, Keycloak's own subject/issuer.
+    login = await bootstrap.bootstrap(_Identity(subject="kc-sub-abc", email="minh.le@example.com"))
 
     # Same person: resolves to the imported user, with their workspace and name.
     assert login.principal_id == imported.principal_id
-    assert login.display_name == "Tuan Bui Trieu Anh"
-    assert {m.tenant_slug for m in login.memberships} == {"fis"}
+    assert login.display_name == "Minh Le"
+    assert {m.tenant_slug for m in login.memberships} == {"acme"}
 
     # The Keycloak identity is now linked, so a later login resolves directly.
     async with async_sessionmaker(app_engine, expire_on_commit=False)() as session:
@@ -151,7 +151,7 @@ async def test_email_links_a_keycloak_login_to_the_imported_user(
             .scalars()
             .all()
         )
-    assert "sugarcrm" in issuers
+    assert "crm" in issuers
     assert "https://issuer.test/realms/dw" in issuers
 
 

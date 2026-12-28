@@ -48,7 +48,7 @@ class FakeBootstrap:
         return BootstrapView(
             principal_id=PRINCIPAL,
             subject="dev|op",
-            email="op@fpt.com",
+            email="op@example.com",
             display_name="Operator",
             memberships=(),
             is_platform_operator=self._is_operator,
@@ -66,7 +66,7 @@ class FakeRepo:
         return []
 
     async def list_users(self) -> list[UserRef]:
-        return [UserRef(user_id=TARGET, email="newhire@fpt.com", display_name="New Hire")]
+        return [UserRef(user_id=TARGET, email="newhire@example.com", display_name="New Hire")]
 
     async def slug_exists(self, slug: str) -> bool:
         return slug == "taken"
@@ -84,7 +84,7 @@ class FakeRepo:
         return WORKSPACE if tenant_id == TENANT else None
 
     async def find_user_by_email(self, email: str) -> UserRef | None:
-        if email.strip().lower() == "newhire@fpt.com":
+        if email.strip().lower() == "newhire@example.com":
             return UserRef(user_id=TARGET, email=email, display_name="New Hire")
         return None
 
@@ -133,7 +133,7 @@ def make_container(repo: FakeRepo, is_operator: bool) -> ApiContainer:
 
 
 def headers() -> dict[str, str]:
-    token = DevTokenVerifier(SECRET).issue("dev|op", email="op@fpt.com")
+    token = DevTokenVerifier(SECRET).issue("dev|op", email="op@example.com")
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -182,7 +182,7 @@ async def test_non_operator_cannot_finalize_offboarding() -> None:
 async def test_operator_lists_users_for_the_picker() -> None:
     response = await _request(make_container(FakeRepo(), True), "GET", "/api/v1/platform/users")
     assert response.status_code == 200
-    assert response.json()[0]["email"] == "newhire@fpt.com"
+    assert response.json()[0]["email"] == "newhire@example.com"
 
 
 async def test_operator_creates_a_tenant() -> None:
@@ -191,11 +191,11 @@ async def test_operator_creates_a_tenant() -> None:
         make_container(repo, True),
         "POST",
         "/api/v1/platform/tenants",
-        json={"slug": "fis", "name": "FPT IS", "plan_id": "professional"},
+        json={"slug": "acme", "name": "Acme", "plan_id": "professional"},
     )
     assert response.status_code == 201
     body = response.json()
-    assert body["slug"] == "fis"
+    assert body["slug"] == "acme"
     assert len(repo.created) == 1
     assert repo.created[0]["plan_id"] == "professional"
     # The write left a provisioning-audit row.
@@ -208,7 +208,7 @@ async def test_create_rejects_an_unknown_plan() -> None:
         make_container(repo, True),
         "POST",
         "/api/v1/platform/tenants",
-        json={"slug": "fis", "name": "FPT IS", "plan_id": "nope"},
+        json={"slug": "acme", "name": "Acme", "plan_id": "nope"},
     )
     assert response.status_code == 404
     assert repo.created == []
@@ -232,7 +232,7 @@ async def test_assign_org_admin_needs_a_signed_in_user() -> None:
         make_container(repo, True),
         "POST",
         f"/api/v1/platform/tenants/{TENANT}/org-admins",
-        json={"email": "ghost@fpt.com"},
+        json={"email": "ghost@example.com"},
     )
     assert response.status_code == 404
     assert repo.granted == []
@@ -244,7 +244,7 @@ async def test_assign_org_admin_grants_the_role() -> None:
         make_container(repo, True),
         "POST",
         f"/api/v1/platform/tenants/{TENANT}/org-admins",
-        json={"email": "newhire@fpt.com"},
+        json={"email": "newhire@example.com"},
     )
     assert response.status_code == 201
     assert repo.granted and repo.granted[0]["role"] == "org_admin"

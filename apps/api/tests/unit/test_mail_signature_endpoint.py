@@ -93,7 +93,7 @@ def make_container(store: FakeStore) -> ApiContainer:
 async def _call(
     store: FakeStore, method: str, body: Any = None, tenant: uuid.UUID = TENANT
 ) -> httpx.Response:
-    token = DevTokenVerifier(SECRET).issue("dev|member", email="member@fpt.com")
+    token = DevTokenVerifier(SECRET).issue("dev|member", email="member@example.com")
     headers = {
         "Authorization": f"Bearer {token}",
         "X-Tenant-Id": str(tenant),

@@ -71,9 +71,9 @@ class FakeRepo:
         self.revoked: tuple[uuid.UUID, uuid.UUID] | None = None
 
     async def find_user_by_email(self, email: str) -> UserRef | None:
-        if email == "newhire@fpt.com":
+        if email == "newhire@example.com":
             return UserRef(user_id=TARGET, email=email, display_name="New Hire")
-        if email == "colleague-admin@fpt.com":
+        if email == "colleague-admin@example.com":
             return UserRef(user_id=ADMIN, email=email, display_name="Colleague Admin")
         return None
 
@@ -160,7 +160,7 @@ def make_container(
 
 
 def headers() -> dict[str, str]:
-    token = DevTokenVerifier(SECRET).issue("dev|admin", email="admin@fpt.com")
+    token = DevTokenVerifier(SECRET).issue("dev|admin", email="admin@example.com")
     return {
         "Authorization": f"Bearer {token}",
         "X-Tenant-Id": str(TENANT),
@@ -189,7 +189,7 @@ async def _delete(container: ApiContainer, user_id: uuid.UUID) -> httpx.Response
 async def test_grant_creates_a_membership() -> None:
     repo = FakeRepo()
     body = {
-        "email": "newhire@fpt.com",
+        "email": "newhire@example.com",
         "workspace_id": str(WORKSPACE),
         "role_keys": ["sales"],
     }
@@ -204,7 +204,7 @@ async def test_grant_creates_a_membership() -> None:
 
 async def test_grant_denied_without_the_scope() -> None:
     repo = FakeRepo()
-    body = {"email": "newhire@fpt.com", "workspace_id": str(WORKSPACE), "role_keys": ["sales"]}
+    body = {"email": "newhire@example.com", "workspace_id": str(WORKSPACE), "role_keys": ["sales"]}
     response = await _post(make_container(repo, frozenset()), body)
 
     assert response.status_code == 403
@@ -213,7 +213,11 @@ async def test_grant_denied_without_the_scope() -> None:
 
 async def test_grant_of_an_administrative_role_is_refused() -> None:
     repo = FakeRepo()
-    body = {"email": "newhire@fpt.com", "workspace_id": str(WORKSPACE), "role_keys": ["org_admin"]}
+    body = {
+        "email": "newhire@example.com",
+        "workspace_id": str(WORKSPACE),
+        "role_keys": ["org_admin"],
+    }
     response = await _post(make_container(repo, frozenset({"platform.members.write"})), body)
 
     assert response.status_code == 403  # only a platform admin may grant it
@@ -226,7 +230,7 @@ async def test_an_org_admin_gives_another_admin_a_work_role_and_the_admin_role_s
     for asked in (["org_admin", "sales"], ["sales"]):
         repo = FakeRepo()
         body = {
-            "email": "colleague-admin@fpt.com",
+            "email": "colleague-admin@example.com",
             "workspace_id": str(WORKSPACE),
             "role_keys": asked,
         }

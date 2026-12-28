@@ -140,7 +140,7 @@ async def test_operator_creates_a_tenant_and_it_lists(provisioner_engine: AsyncE
     # per test, and test_identity_provisioning.py creates a tenant of its own
     # earlier in the same session — a shared literal slug makes this test pass
     # alone and fail in the suite, which is the least useful way for it to fail.
-    slug = f"fis-{uuid.uuid4().hex[:8]}"
+    slug = f"acme-{uuid.uuid4().hex[:8]}"
     created = await service.create_tenant(_ctx(), slug=slug, name="FPT IS", plan_id="professional")
 
     tenants = await service.list_tenants(_ctx())
@@ -231,7 +231,7 @@ async def test_assign_org_admin_after_sign_in(
 
         class _Id:
             subject = f"sub-{uuid.uuid4()}"
-            email = "newlead@fpt.com"
+            email = "newlead@example.com"
             issuer = "https://issuer.test/realms/dw"
             name = "New Lead"
             auth_methods: frozenset[str] = frozenset()
@@ -242,9 +242,9 @@ async def test_assign_org_admin_after_sign_in(
         await app_engine.dispose()
 
     ref = await service.assign_org_admin(
-        _ctx(), tenant_id=created.tenant_id, email="newlead@fpt.com"
+        _ctx(), tenant_id=created.tenant_id, email="newlead@example.com"
     )
-    assert ref.email == "newlead@fpt.com"
+    assert ref.email == "newlead@example.com"
 
 
 async def test_a_leaving_company_keeps_its_status_when_locked_or_unlocked(

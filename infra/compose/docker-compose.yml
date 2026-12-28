@@ -183,6 +183,11 @@ services:
     # step to maintain). A local dev without a proxy relies on KC_HTTP_ENABLED.
     command: ["start", "--import-realm", "--health-enabled=true"]
     environment:
+      # Read by the realm import (dw-realm.json, client dw-accounts). Required:
+      # an unset placeholder is imported as its own literal text (measured on
+      # 26.7.2), a secret anyone reading this repository knows, for a client
+      # that can reset every password in the realm.
+      DW_ACCOUNTS_CLIENT_SECRET: ${DW_API_ACCOUNTS_CLIENT_SECRET:?set DW_API_ACCOUNTS_CLIENT_SECRET (32+ random characters)}
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:?}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
       KC_DB: postgres
@@ -315,8 +320,8 @@ services:
       DW_WEB_PUSH_SUBJECT: ${DW_WEB_PUSH_SUBJECT:-}
       DW_PUBLIC_WEB_URL: ${DW_PUBLIC_WEB_URL:-}
       # Accounts made from the portal (Keycloak's admin API); blank: off.
-      DW_API_ACCOUNTS_ADMIN_URL: ${DW_API_ACCOUNTS_ADMIN_URL:-}
-      DW_API_ACCOUNTS_CLIENT_SECRET: ${DW_API_ACCOUNTS_CLIENT_SECRET:-}
+      DW_API_ACCOUNTS_ADMIN_URL: http://keycloak:8080
+      DW_API_ACCOUNTS_CLIENT_SECRET: ${DW_API_ACCOUNTS_CLIENT_SECRET:?set DW_API_ACCOUNTS_CLIENT_SECRET (32+ random characters)}
     ports:
       - "127.0.0.1:${DW_API_HOST_PORT:-8000}:8000"
     networks: [dw-internal, dw-edge]

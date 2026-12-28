@@ -792,8 +792,7 @@ CREATE TABLE platform.mail_signatures (
     signature text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_mail_signatures_signature CHECK ((((char_length(signature) >= 1) AND (char_length(signature) <= 1000)) AND (btrim(signature, '
-'::text) <> ''::text)))
+    CONSTRAINT ck_mail_signatures_signature CHECK ((((char_length(signature) >= 1) AND (char_length(signature) <= 1000)) AND (btrim(signature, E' \t\n'::text) <> ''::text)))
 )
 """,
     r"""

@@ -10,8 +10,12 @@ adds them to ``platform.platform_operators`` by email. Idempotent.
 A Platform Operator can create/lock tenants and assign Org Admins, but — by the
 grants on the provisioning role — reads no tenant's business data (ADR-001 §3).
 
+IT's last fallback since the setup code (``scripts/setup_code.py``, the portal's
+/setup page): in the operator's own transaction it deletes any setup code left
+over, so a code printed earlier cannot make a second first operator.
+
     DW_DATABASE_URL=postgresql+asyncpg://dw_migrator:...@host/dw \
-        uv run python scripts/grant_platform_operator.py --email datpt142@fpt.com
+        uv run python scripts/grant_platform_operator.py --email <their email>
 """
 
 from __future__ import annotations
@@ -52,7 +56,10 @@ async def _run(database_url: str, email: str, note: str | None) -> int:
                 .values(user_id=user.id, note=note, created_by=user.id)
                 .on_conflict_do_nothing(index_elements=["user_id"])
             )
+            withdrawn = (await conn.execute(sa.delete(tables.setup_code))).rowcount
         print(f"{user.display_name} <{email}> is now a Platform Operator.")
+        if withdrawn:
+            print("Mã thiết lập DW đã được thu hồi: không ai dùng được mã cũ nữa.")
         return 0
     finally:
         await engine.dispose()
@@ -60,7 +67,8 @@ async def _run(database_url: str, email: str, note: str | None) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--email", default="datpt142@fpt.com", help="the user's email")
+    # Required: a default would grant a fixed person whenever the flag is left off.
+    parser.add_argument("--email", required=True, help="the user's email")
     parser.add_argument("--note", default=None, help="optional note on why")
     args = parser.parse_args()
 

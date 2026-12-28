@@ -160,7 +160,7 @@ def make_container(repo: FakeRepo, scopes: frozenset[str]) -> ApiContainer:
 
 
 def headers() -> dict[str, str]:
-    token = DevTokenVerifier(SECRET).issue("dev|admin", email="admin@fpt.com")
+    token = DevTokenVerifier(SECRET).issue("dev|admin", email="admin@example.com")
     return {
         "Authorization": f"Bearer {token}",
         "X-Tenant-Id": str(TENANT),

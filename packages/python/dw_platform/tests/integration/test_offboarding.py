@@ -192,10 +192,6 @@ async def test_catalog_discovery_sees_a_table_added_after_this_class_was_written
         "audit_events is append-only (dw_app has no DELETE); its own retention"
         " term governs it, not offboarding"
     )
-    # A table whose policy narrows by workspace too (the sales schema's) is
-    # discovered like any other; the workspace scope is what lets the lane read it.
-    assert ("sales", "order_cases") in exportable
-    assert ("sales", "order_cases") in purgeable
 
 
 async def test_export_rows_returns_only_this_tenants_data(

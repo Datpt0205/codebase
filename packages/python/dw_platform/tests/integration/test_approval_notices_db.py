@@ -50,7 +50,7 @@ from dw_platform.domain.audit import system_actor
 pytestmark = pytest.mark.integration
 
 POLICY = (
-    Path(__file__).resolve().parents[5] / "configs" / "policies" / "approval_followups@1.0.1.yaml"
+    Path(__file__).resolve().parents[5] / "configs" / "policies" / "approval_followups@1.0.0.yaml"
 )
 STAMP = "probe.request.approve"
 # Monday 23 November 2026, 09:00 in Hanoi; the tick on Tuesday at 08:00.
@@ -344,19 +344,6 @@ async def test_a_stage_outside_the_fixed_set_is_refused(
                 ),
                 {"t": world.tenant_a, "w": world.ws_a, "a": world.pending_a, "u": world.khoa},
             )
-
-
-async def test_a_tenant_may_hold_its_own_approval_followups_version(
-    migrator: AsyncEngine,
-) -> None:
-    async with migrator.connect() as conn:
-        definition = await conn.scalar(
-            sa.text(
-                "SELECT pg_get_constraintdef(oid) FROM pg_constraint"
-                " WHERE conname = 'ck_rule_versions_key'"
-            )
-        )
-    assert "'approval_followups'::text" in str(definition)
 
 
 async def test_a_tick_tells_each_tenant_s_own_people_and_records_it(

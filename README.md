@@ -142,6 +142,13 @@ One deploy path for all three environments, run by CI or by hand:
 scripts/deploy.sh <branch, tag or commit> <dev|uat|production>
 ```
 
+A new host has no administrator. Print the one-time link, open it, and make the
+first account there; everyone else is added from the members page:
+
+```bash
+scripts/deploy.sh setup-code <uat|production>
+```
+
 Production gets the commit the customer accepted, by name. The same command
 with an older commit goes back; it does not undo a migration. The `ops-release`
 skill walks a release, a new host and the restore rehearsal.

@@ -142,7 +142,7 @@ def make_container(world: World, scopes: frozenset[str]) -> ApiContainer:
 
 
 async def _get(container: ApiContainer, *, tenant: uuid.UUID = TENANT) -> httpx.Response:
-    token = DevTokenVerifier(SECRET).issue("dev|admin", email="admin@fpt.com")
+    token = DevTokenVerifier(SECRET).issue("dev|admin", email="admin@example.com")
     app = create_app(container)
     async with LifespanManager(app):
         transport = httpx.ASGITransport(app=app)

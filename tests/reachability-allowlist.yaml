@@ -66,10 +66,6 @@ scopes_held:
     kind: gap
     why: POST /runs/threads/{id}/cancel requires it and no role or permission set holds it
     decided_by: owner to decide (grant it or delete the route)
-  - what: knowledge.publish_global
-    kind: gap
-    why: publishing knowledge to every tenant requires it and no role or permission set holds it
-    decided_by: owner to decide
   - what: support.grant
     kind: gap
     why: a tenant grants support access with it and no role holds it, so no tenant can grant support
@@ -77,10 +73,6 @@ scopes_held:
 
 # --- scopes the migrated roles hold vs scopes code names ----------------------
 scopes_checked:
-  - what: platform.admin
-    kind: gap
-    why: platform_admin holds it as a break-glass scope and no code checks it, so it guards nothing
-    decided_by: owner to decide
 
 # --- ports the API container holds as None where deployed ---------------------
 api_ports_wired:
