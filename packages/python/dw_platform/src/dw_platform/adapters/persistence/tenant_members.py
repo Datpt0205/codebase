@@ -8,7 +8,7 @@ of this tenant, except the invitation's lookup by email, which reveals nothing
 beyond "already a member here" (409).
 
 Names sort with the ICU Vietnamese collation (`vi-VN-x-icu`), present in the
-pinned `postgres:16-alpine` image (measured 2026-10-08: Đ after D, Ê after E;
+postgres image infra/compose pins (measured 2026-10-08 on 16.14-alpine: Đ after D, Ê after E;
 the database default puts every accented name after Z). The list is not paged:
 it is one tenant's people, read through `ix_memberships_tenant_user`.
 """
@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from dw_kernel.errors import ConflictError, NotFoundError
 from dw_platform.adapters.persistence import tables
 from dw_platform.adapters.persistence.directory import member_status
+from dw_platform.adapters.persistence.membership_admin import read_role_catalog
 from dw_platform.adapters.persistence.repositories import SqlAuditRepository
 from dw_platform.adapters.persistence.separation_of_duties import (
     separation_of_duties_conflict,
@@ -34,6 +35,7 @@ from dw_platform.adapters.persistence.separation_of_duties import (
 from dw_platform.adapters.persistence.support_grants import support_staff_conflict
 from dw_platform.adapters.persistence.tenant_session import TenantScope, tenant_session
 from dw_platform.application.access_context import AccessContext
+from dw_platform.application.identity import SERVICE_SUBJECT_PREFIX
 from dw_platform.application.membership_admin import UserRef
 from dw_platform.application.tenant_members import (
     MembershipChange,
@@ -54,11 +56,7 @@ class SqlTenantMembersRepository:
     session_factory: async_sessionmaker[AsyncSession]
 
     async def role_catalog(self) -> dict[str, frozenset[str]]:
-        async with self.session_factory() as session:
-            rows = (
-                await session.execute(sa.select(tables.roles.c.key, tables.roles.c.scopes))
-            ).all()
-        return {row.key: frozenset(row.scopes) for row in rows}
+        return await read_role_catalog(self.session_factory)
 
     async def list_members(self, context: AccessContext) -> list[TenantMember]:
         query = (
@@ -108,24 +106,26 @@ class SqlTenantMembersRepository:
         context: AccessContext,
         *,
         user_id: uuid.UUID,
-        plan: Callable[[Roles], Roles],
+        plan: Callable[[Roles, bool], Roles],
         audit: Callable[[MembershipChange], AuditEvent],
     ) -> list[MembershipChange]:
         async with tenant_session(self.session_factory, _scope(context)) as session:
             held = (
                 await session.execute(
-                    sa.select(_M.c.workspace_id, _M.c.role_keys)
+                    sa.select(_M.c.workspace_id, _M.c.role_keys, tables.users.c.subject)
+                    .select_from(_M.join(tables.users, tables.users.c.id == _M.c.user_id))
                     .where(_M.c.tenant_id == context.tenant_id, _M.c.user_id == user_id)
-                    .with_for_update()
+                    .with_for_update(of=_M)
                 )
             ).all()
             if not held:
                 # Not a member of this tenant — or of no tenant at all: one answer.
                 raise NotFoundError(
-                    "no such member in this tenant", details={"user_id": str(user_id)}
+                    "Không tìm thấy thành viên này trong công ty.",
+                    details={"user_id": str(user_id)},
                 )
             current = {row.workspace_id: frozenset(row.role_keys) for row in held}
-            planned = plan(current)
+            planned = plan(current, held[0].subject.startswith(SERVICE_SUBJECT_PREFIX))
             await _require_workspaces(session, context, set(planned) - set(current))
             changes = [
                 MembershipChange(ws, current.get(ws, frozenset()), roles)
@@ -213,7 +213,7 @@ async def _require_workspaces(
     missing = workspace_ids - found
     if missing:
         raise NotFoundError(
-            "workspace not found in this tenant",
+            "Không tìm thấy không gian làm việc này trong công ty.",
             details={"workspace_ids": sorted(str(ws) for ws in missing)},
         )
 
@@ -256,7 +256,7 @@ async def _write(
 
 def _already_member() -> ConflictError:
     return ConflictError(
-        "a person with that email is already a member of this organisation",
+        "Người có email này đã là thành viên của công ty.",
         details={"reason_code": "member_email_exists_in_tenant"},
     )
 

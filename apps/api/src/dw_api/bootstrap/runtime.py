@@ -52,7 +52,7 @@ from dw_knowledge.ingest_jobs import IngestJobStore
 from dw_knowledge.ports import ObjectStoragePort
 from dw_memory.adapters.qdrant_ranker import QdrantMemoryRanker
 from dw_memory.policy import MemoryWritePolicy
-from dw_memory.review import MEMORY_REVIEW, require_clearance_for_review
+from dw_memory.review import MEMORY_REVIEW, MemoryReviewGuard
 from dw_memory.service import MemoryService
 from dw_observability.telemetry import TelemetryPort
 from dw_platform.application.ports import PlatformUnitOfWorkFactory
@@ -185,6 +185,9 @@ def build_runtime(
     toolsets.load_directory(TOOLSETS_DIR)
 
     # ---- memory ----------------------------------------------------------
+    # One instance ranks and purges, so the collection a recall orders is the
+    # collection a supersession deletes from (as the worker builds it).
+    memory_vectors = _build_memory_ranker(settings, profiles)
     memory_service = MemoryService(
         session_factory=session_factory,
         policy=MemoryWritePolicy(),
@@ -197,7 +200,10 @@ def build_runtime(
         # Orders a long list of recalled facts by what the turn is about. Absent
         # without Qdrant, and absence costs only the ordering: recall still
         # answers, confidence-first, exactly as it did before ranking existed.
-        ranker=_build_memory_ranker(settings, profiles),
+        ranker=memory_vectors,
+        # A memory superseded through the API loses its point too; without
+        # this it stayed in Qdrant, rankable, after its row was replaced.
+        vector_purge=memory_vectors,
     )
 
     # ---- graphs, workers, runner ----------------------------------------
@@ -236,7 +242,7 @@ def build_runtime(
         # prefixes with `|=` where it is wired.
         strict_approval_prefixes=frozenset({"memory."}),
         # And nobody decides on a memory they are not cleared to read.
-        decision_guards={MEMORY_REVIEW: require_clearance_for_review},
+        decision_guards={MEMORY_REVIEW: MemoryReviewGuard()},
     )
 
     seam = RuntimeSeam(

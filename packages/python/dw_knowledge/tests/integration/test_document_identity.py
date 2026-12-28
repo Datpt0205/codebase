@@ -13,6 +13,7 @@ from collections.abc import Callable
 
 import pytest
 
+from dw_kernel.pagination import PageQuery, PageRequest
 from dw_knowledge.contracts import SearchQuery
 from dw_knowledge.gateway import IngestDocumentCommand, KnowledgeGateway
 from dw_platform.application.access_context import AccessContext
@@ -99,6 +100,27 @@ async def test_re_uploading_the_same_file_still_replaces_it(
     assert document_ids == {original.document_id}, "one record, one document"
     assert "180 triệu" in text, "the corrected content must be retrievable"
     assert "200 triệu" not in text, "the replaced content must not stay retrievable"
+
+
+async def test_re_uploading_with_other_readers_moves_every_reading_to_them(
+    gateway: KnowledgeGateway, make_context: ContextFactory
+) -> None:
+    """The document list and a full read follow the new readers, as search does."""
+    context = make_context(TENANT, WORKSPACE)
+    everyone = _attachment("account:4444:bao-gia.pdf", "Báo giá: đơn giá 77 triệu đồng.")
+    first = await gateway.ingest_document(everyone, context)
+    page = PageRequest(limit=100, after=None, query=PageQuery(key="test.readers"))
+
+    async def listed() -> set[uuid.UUID]:
+        found = await gateway.list_documents(context, page, domain=DOMAIN)
+        return {d.document_id for d in found.items}
+
+    assert first.document_id in await listed()
+    await gateway.ingest_document(
+        everyone.model_copy(update={"acl_principals": ("user:someone-else",)}), context
+    )
+    assert first.document_id not in await listed()
+    assert first.document_id not in (await _retrieved(gateway, context))[0]
 
 
 async def test_a_document_without_an_identity_key_keeps_its_old_behaviour(

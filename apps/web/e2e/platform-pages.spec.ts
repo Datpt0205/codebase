@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { signIn } from "./dev-login";
 
 /**
  * Every platform page, rebuilt on antd and in Vietnamese, at a 320px phone and
@@ -10,38 +11,25 @@ import { expect, test, type Page } from "@playwright/test";
  * platform_admin and a platform operator).
  */
 
-const API_URL = process.env.E2E_API_URL ?? "http://127.0.0.1:8000";
 const SUBJECT = "dev|chi.le";
 
 const PAGES: [string, string][] = [
-  ["/", "Xin chào"],
+  ["/", "Việc cần làm"],
   ["/approvals", "Duyệt"],
   ["/knowledge", "Tri thức"],
   ["/memory", "Bộ nhớ dài hạn"],
   ["/integrations", "Tích hợp và kết nối"],
   ["/audit", "Nhật ký kiểm toán"],
   ["/admin", "Vai trò và quyền"],
-  ["/admin/workspaces", "Workspace"],
+  ["/admin/workspaces", "Không gian làm việc"],
   ["/admin/hierarchy", "Tuyến báo cáo"],
   ["/admin/separation-of-duties", "Tách nhiệm"],
   ["/admin/settings", "Thiết lập công ty"],
-  ["/admin/feedback", "Hộp phản hồi"],
   ["/platform", "Nền tảng"],
 ];
 
-async function login(page: Page): Promise<void> {
-  const users = await (
-    await page.request.get(`${API_URL}/api/v1/dev/demo-users`)
-  ).json();
-  const index = users.findIndex(
-    (user: { subject: string }) => user.subject === SUBJECT,
-  );
-  expect(index).toBeGreaterThanOrEqual(0);
-  await page.goto("/dev-login");
-  const buttons = page.getByRole("button", { name: "Đăng nhập" });
-  await buttons.first().waitFor({ state: "visible" });
-  await buttons.nth(index).click();
-  await page.waitForURL("**/");
+function login(page: Page): Promise<void> {
+  return signIn(page, SUBJECT);
 }
 
 /** CSP violations and uncaught errors, collected for the whole test. */
@@ -112,16 +100,21 @@ test("the shell is reached by its Vietnamese names", async ({ page }) => {
     page.getByRole("heading", { level: 1, name: "Nhật ký kiểm toán" }),
   ).toBeVisible();
 
-  // Bell, account menu and the feedback button, by name.
+  // Bell and account menu, by name; no feedback button (removed 2026-11-26).
   await expect(page.getByRole("button", { name: /^Thông báo/ })).toBeVisible();
   await page.getByRole("button", { name: /^Tài khoản/ }).click();
   await expect(page.getByRole("menuitem", { name: "Đăng xuất" })).toBeVisible();
-  // The account menu names the operator, never a role code.
+  // The account menu names the operator, never a role code. The name sits in
+  // the dropdown's header above the menu (session-chip.tsx popupRender), not
+  // inside role=menu, so look in the menu's parent.
   await expect(
-    page.getByRole("menu").getByText("Quản trị nền tảng"),
+    page
+      .getByRole("menu")
+      .locator("xpath=..")
+      .getByText("Quản trị nền tảng", { exact: true }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(
-    page.getByRole("button", { name: "Gửi phản hồi" }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Gửi phản hồi" })).toHaveCount(
+    0,
+  );
 });

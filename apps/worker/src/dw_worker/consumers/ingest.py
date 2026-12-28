@@ -17,7 +17,12 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 
-from dw_knowledge.gateway import IngestDocumentCommand
+from dw_kernel.errors import (
+    DomainError,
+    InfrastructureError,
+    UnsupportedMediaTypeError,
+)
+from dw_knowledge.gateway import GLOBAL_PUBLISH_SCOPE, IngestDocumentCommand
 from dw_knowledge.ingest_jobs import (
     DEFAULT_HEARTBEAT_SECONDS,
     DEFAULT_JOB_TIMEOUT_SECONDS,
@@ -25,20 +30,25 @@ from dw_knowledge.ingest_jobs import (
     IngestJob,
 )
 from dw_platform.application.access_context import AccessContext
+from dw_platform.application.malware import SCAN_UNAVAILABLE
 from dw_worker.composition import IngestComponents
 
 logger = logging.getLogger("dw_worker.ingest")
 
 
 def _context_for(job: IngestJob) -> AccessContext:
-    # A system context scoped to the job's tenant/workspace. The gateway only
-    # uses tenant/workspace/principal for storage keys + RLS; no scopes needed.
+    # A system context scoped to the job's tenant/workspace: the gateway uses
+    # tenant/workspace/principal for storage keys and RLS. The one scope it may
+    # carry is the one checked when the job was queued and stamped on the row
+    # (`publish_global_checked`): a global job without the stamp reaches the
+    # gateway without it and is refused there, never published across tenants.
+    checked = job.scope == "global" and job.publish_global_checked
     return AccessContext(
         tenant_id=job.tenant_id,
         workspace_id=job.workspace_id,
         principal_id=job.created_by,
         roles=frozenset({"system"}),
-        scopes=frozenset(),
+        scopes=frozenset({GLOBAL_PUBLISH_SCOPE}) if checked else frozenset(),
         clearance="internal",
         plan_id="system",
     )
@@ -46,13 +56,19 @@ def _context_for(job: IngestJob) -> AccessContext:
 
 async def _process(job: IngestJob, components: IngestComponents) -> None:
     data = await components.object_storage.get_object(job.storage_key)
+    # Before anything opens it, as every other door's files (spec NT-09).
+    verdict = await components.scanner.scan(data)
+    if verdict.outcome == "unavailable":
+        raise InfrastructureError(SCAN_UNAVAILABLE)
+    if verdict.outcome == "infected":
+        raise UnsupportedMediaTypeError("Tệp bị trình quét mã độc chặn, DW không mở.")
     parsed = await components.parser.parse(data, job.content_type, job.filename)
     if not parsed.text.strip():
         # The one sentence a person reads on the file row, so it says what the
         # file is rather than what the code did: an empty parse means either an
         # unreadable file or one the reader had to give up on, and both leave
         # the user with the same next move.
-        raise ValueError("the file has no text that could be read out of it")
+        raise DomainError("Không đọc được chữ nào trong tệp.")
     result = await components.gateway.ingest_document(
         IngestDocumentCommand(
             title=job.title,
@@ -134,8 +150,15 @@ def build_ingest_consumer(
         except TimeoutError:
             logger.warning("ingest job %s timed out after %ss", job.id, job_timeout_seconds)
             await components.job_store.mark_failed(
-                job, error=f"job exceeded {job_timeout_seconds}s"
+                job, error=f"Đọc tệp quá {job_timeout_seconds / 60:.0f} phút nên DW dừng lại."
             )
+        except UnsupportedMediaTypeError as refused:
+            # Read again, it is the same file: no second try.
+            logger.warning("ingest job %s refused: %s", job.id, refused.message)
+            await components.job_store.mark_failed(job, error=refused.message, final=True)
+        except (DomainError, InfrastructureError) as exc:  # a sentence of its own
+            logger.exception("ingest job %s failed", job.id)
+            await components.job_store.mark_failed(job, error=exc.message)
         except Exception as exc:  # record failure, keep draining the queue
             logger.exception("ingest job %s failed", job.id)
             await components.job_store.mark_failed(job, error=f"{type(exc).__name__}: {exc}")

@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from dw_kernel.autonomy import is_autonomy_level
-from dw_kernel.errors import DomainError, NotFoundError, PermissionDeniedError
+from dw_kernel.errors import ConflictError, DomainError, NotFoundError, PermissionDeniedError
 from dw_kernel.ids import TenantId, UserId, WorkspaceId
 from dw_kernel.ports import IdGenerator, UtcClock
 from dw_platform.application.access_context import AccessContext
@@ -42,6 +42,7 @@ _SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _ACTION_WS_CREATE = "platform.workspace.create"
 _ACTION_WS_RENAME = "platform.workspace.rename"
 _ACTION_WS_ARCHIVE = "platform.workspace.archive"
+_ACTION_WS_RESTORE = "platform.workspace.restore"
 _ACTION_TENANT_UPDATE = "platform.tenant.settings.update"
 _RES_WORKSPACE = "workspace"
 _RES_TENANT = "tenant"
@@ -68,6 +69,9 @@ class RoleInfo:
     key: str
     name: str
     scopes: tuple[str, ...]
+    # Whether an admin's picker offers it (`platform.roles.assignable`). A role not offered still
+    # resolves for whoever holds it.
+    assignable: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +119,11 @@ class ArchiveWorkspace:
 
 
 @dataclass(frozen=True, slots=True)
+class RestoreWorkspace:
+    workspace_id: uuid.UUID
+
+
+@dataclass(frozen=True, slots=True)
 class UpdateTenantSettings:
     """Only the fields present are changed; None means "leave as is"."""
 
@@ -147,9 +156,12 @@ class AdminConsoleRepositoryPort(Protocol):
         """Rename a workspace in the caller's tenant, or None if there is none."""
         ...
 
-    async def archive_workspace(
-        self, context: AccessContext, *, workspace_id: uuid.UUID, audit: AuditEvent
-    ) -> bool: ...
+    async def set_workspace_archived(
+        self, context: AccessContext, *, workspace_id: uuid.UUID, archived: bool, audit: AuditEvent
+    ) -> bool:
+        """Archive a workspace of the caller's tenant, or bring it back; False
+        if there is none, or it is so already."""
+        ...
 
     async def list_roles(self) -> list[RoleInfo]: ...
 
@@ -202,10 +214,10 @@ class AdminConsoleService:
         name = command.name.strip()
         slug = command.slug.strip().lower()
         if not name:
-            raise DomainError("a workspace needs a name")
+            raise DomainError("Không gian làm việc cần có tên.")
         if not _SLUG.match(slug):
             raise DomainError(
-                "slug must be lowercase letters, digits and single hyphens",
+                "Mã không gian làm việc chỉ gồm chữ thường không dấu, chữ số và dấu gạch nối đơn.",
                 details={"slug": slug},
             )
         workspace_id = self.id_generator.new_uuid()
@@ -232,7 +244,7 @@ class AdminConsoleService:
         )
         name = command.name.strip()
         if not name:
-            raise DomainError("a workspace needs a name")
+            raise DomainError("Không gian làm việc cần có tên.")
         result = await self.repo.rename_workspace(
             context,
             workspace_id=command.workspace_id,
@@ -248,7 +260,7 @@ class AdminConsoleService:
         )
         if result is None:
             raise NotFoundError(
-                "no such workspace in this tenant",
+                "Không tìm thấy không gian làm việc này trong công ty.",
                 details={"workspace_id": str(command.workspace_id)},
             )
         return result
@@ -257,22 +269,44 @@ class AdminConsoleService:
         await self.authz.require(
             context=context, action=WORKSPACES_WRITE, resource_type=_RES_WORKSPACE
         )
-        archived = await self.repo.archive_workspace(
+        # Archiving locks everybody out, the one who could bring it back
+        # included: never the one the caller stands in, so a company cannot
+        # lock itself out of its last.
+        if command.workspace_id == context.workspace_id:
+            raise ConflictError(
+                "Bạn đang làm việc trong không gian làm việc này: "
+                "chuyển sang không gian làm việc khác rồi lưu trữ."
+            )
+        await self._set_archived(context, command.workspace_id, archived=True)
+
+    async def restore_workspace(self, context: AccessContext, command: RestoreWorkspace) -> None:
+        """Bring an archived workspace back: its members come in again with the
+        rights they held, which archiving never took away."""
+        await self.authz.require(
+            context=context, action=WORKSPACES_WRITE, resource_type=_RES_WORKSPACE
+        )
+        await self._set_archived(context, command.workspace_id, archived=False)
+
+    async def _set_archived(
+        self, context: AccessContext, workspace_id: uuid.UUID, *, archived: bool
+    ) -> None:
+        changed = await self.repo.set_workspace_archived(
             context,
-            workspace_id=command.workspace_id,
+            workspace_id=workspace_id,
+            archived=archived,
             audit=self._event(
                 context,
-                _ACTION_WS_ARCHIVE,
-                command.workspace_id,
+                _ACTION_WS_ARCHIVE if archived else _ACTION_WS_RESTORE,
+                workspace_id,
                 _RES_WORKSPACE,
-                str(command.workspace_id),
+                str(workspace_id),
                 {},
             ),
         )
-        if not archived:
+        if not changed:
             raise NotFoundError(
-                "no such workspace in this tenant",
-                details={"workspace_id": str(command.workspace_id)},
+                "Không tìm thấy không gian làm việc này trong công ty.",
+                details={"workspace_id": str(workspace_id)},
             )
 
     # ---- roles (read-only) ----
@@ -290,7 +324,7 @@ class AdminConsoleService:
         keys = command.permission_set_keys
         unknown = keys - await self.repo.known_permission_sets(keys)
         if unknown:
-            raise NotFoundError("unknown permission set", details={"keys": sorted(unknown)})
+            raise NotFoundError("Không có bộ quyền này.", details={"keys": sorted(unknown)})
 
         # No escalation: only a platform admin may hand out a set carrying any
         # platform.* scope (same rule that guards administrative roles).
@@ -299,7 +333,7 @@ class AdminConsoleService:
             administrative = {scope for scope in granted if scope.startswith("platform.")}
             if administrative:
                 raise PermissionDeniedError(
-                    "only a platform admin may grant an administrative permission set",
+                    "Chỉ Quản trị toàn quyền mới giao được bộ quyền quản trị.",
                     details={"scopes": sorted(administrative)},
                 )
 
@@ -318,7 +352,7 @@ class AdminConsoleService:
         )
         if not changed:
             raise NotFoundError(
-                "no such member in this workspace",
+                "Không tìm thấy thành viên này trong không gian làm việc.",
                 details={"user_id": str(command.user_id)},
             )
 
@@ -327,7 +361,7 @@ class AdminConsoleService:
         await self.authz.require(context=context, action=MEMBERS_READ, resource_type=_RES_TENANT)
         settings = await self.repo.get_tenant_settings(context)
         if settings is None:
-            raise NotFoundError("tenant not found")
+            raise NotFoundError("Không tìm thấy công ty này: có thể nó đã bị xóa. Tải lại trang.")
         return settings
 
     async def update_tenant_settings(
@@ -338,13 +372,13 @@ class AdminConsoleService:
         )
         name = command.name.strip() if command.name is not None else None
         if name is not None and not name:
-            raise DomainError("tenant name cannot be empty")
+            raise DomainError("Tên công ty không được để trống.")
         if command.record_visibility is not None and command.record_visibility not in (
             "open",
             "restricted",
         ):
             raise DomainError(
-                "record_visibility must be 'open' or 'restricted'",
+                "Chế độ xem hồ sơ chỉ là open (mở) hoặc restricted (giới hạn).",
                 details={"record_visibility": command.record_visibility},
             )
         # The HTTP boundary already refuses anything else, and the database has a
@@ -354,7 +388,7 @@ class AdminConsoleService:
             command.max_autonomy_level
         ):
             raise DomainError(
-                "max_autonomy_level must be one of A0, A1, A2, A3, A4",
+                "Mức tự chủ tối đa phải là A0, A1, A2, A3 hoặc A4.",
                 details={"max_autonomy_level": command.max_autonomy_level},
             )
         normalised = UpdateTenantSettings(
@@ -394,7 +428,7 @@ class AdminConsoleService:
             ),
         )
         if settings is None:
-            raise NotFoundError("tenant not found")
+            raise NotFoundError("Không tìm thấy công ty này: có thể nó đã bị xóa. Tải lại trang.")
         return settings
 
     def _event(

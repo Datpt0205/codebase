@@ -15,6 +15,12 @@ DW_TOOL_CALL_TOTAL: Final = "dw_tool_call_total"  # labels: tool, status
 DW_APPROVAL_WAIT_SECONDS: Final = "dw_approval_wait_seconds"  # labels: worker, approval_type
 DW_MODEL_TOKENS_TOTAL: Final = "dw_model_tokens_total"  # labels: provider, model, direction
 DW_MODEL_COST_USD_TOTAL: Final = "dw_model_cost_usd_total"  # labels: worker, provider
+# One per answered model call, and the seconds it took: rate(seconds) over
+# rate(calls) is the mean latency of a step. `prompt` is the prompt id, which
+# names the step (sales.message_intent, purchasing.pr_mail_reading...): a
+# closed, versioned set, so a label and not a cardinality risk.
+DW_MODEL_CALLS_TOTAL: Final = "dw_model_calls_total"  # labels: prompt, model
+DW_MODEL_CALL_SECONDS_TOTAL: Final = "dw_model_call_seconds_total"  # labels: prompt, model
 DW_RETRIEVAL_HIT_RATE: Final = "dw_retrieval_hit_rate"  # labels: worker
 # A search answered in vector order because the reranker failed.
 DW_RETRIEVAL_RERANK_SKIPPED_TOTAL: Final = "dw_retrieval_rerank_skipped_total"  # labels: error
@@ -29,6 +35,27 @@ DW_OUTBOX_OLDEST_PENDING_AGE_SECONDS: Final = (
     "dw_outbox_oldest_pending_age_seconds"  # no labels; 0 when the backlog is empty
 )
 DW_REAPER_REAPED_TOTAL: Final = "dw_reaper_reaped_total"  # labels: queue
+
+# Sales ticket 84: is each worker lane still doing its job? Seeded with the
+# worker's start time and set again after every tick that returned cleanly, so
+# a lane that fails, hangs, or never once succeeded stops moving it; the
+# interval is the lane's own cadence (`ConsumerRegistry.interval_for`), so the
+# alert reads it from here instead of a second copy in alerts.yml.
+DW_LANE_LAST_OK_TIMESTAMP_SECONDS: Final = "dw_lane_last_ok_timestamp_seconds"  # labels: lane
+DW_LANE_INTERVAL_SECONDS: Final = "dw_lane_interval_seconds"  # labels: lane
+# A notification a channel gave up on after every retry (`attempts_exhausted`):
+# the provider or the push service kept failing. Counted after the row's
+# transaction commits, and started at 0 per channel so the first one counts.
+# A recipient-side end (unlinked, unreachable, no device) is routine and not
+# counted: it would mail the operator about one person's expired phone.
+DW_CHANNEL_DELIVERY_EXHAUSTED_TOTAL: Final = (
+    "dw_channel_delivery_exhausted_total"  # labels: channel
+)
+# Shared ticket 01: how many of a tenant's watched mail folders have had no
+# new mail for longer than its `mail_watch` policy allows, set each tick of
+# the `mail_folder_watch` lane. The tenant's id is the only label: the folder
+# names are mailbox addresses and stay in the tenant's own notice.
+DW_MAIL_FOLDERS_QUIET: Final = "dw_mail_folders_quiet"  # labels: tenant_id
 
 ALL_METRICS: Final = (
     DW_RUN_TOTAL,
@@ -45,4 +72,8 @@ ALL_METRICS: Final = (
     DW_OUTBOX_BACKLOG_SIZE,
     DW_OUTBOX_OLDEST_PENDING_AGE_SECONDS,
     DW_REAPER_REAPED_TOTAL,
+    DW_LANE_LAST_OK_TIMESTAMP_SECONDS,
+    DW_LANE_INTERVAL_SECONDS,
+    DW_CHANNEL_DELIVERY_EXHAUSTED_TOTAL,
+    DW_MAIL_FOLDERS_QUIET,
 )

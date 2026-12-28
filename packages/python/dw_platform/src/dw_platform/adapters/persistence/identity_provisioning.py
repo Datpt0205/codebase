@@ -21,7 +21,7 @@ on the IdP verifying the email, which the corporate SSO (Entra/Google) does.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from uuid import UUID, uuid4
 
 import sqlalchemy as sa
@@ -29,7 +29,13 @@ from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from dw_kernel.ports import SystemClock, UtcClock
 from dw_platform.adapters.persistence import tables
+from dw_platform.adapters.persistence.membership_lookup import (
+    effective_scopes,
+    granted_set_keys,
+    in_open_workspace,
+)
 from dw_platform.application.identity_bootstrap import (
     BootstrapView,
     WorkspaceMembershipView,
@@ -38,6 +44,7 @@ from dw_platform.application.ports import VerifiedIdentity
 
 _SET_TENANT = text("SELECT set_config('app.tenant_id', :tenant_id, true)")
 _SET_PRINCIPAL = text("SELECT set_config('app.principal_id', :principal_id, true)")
+_CLEAR_WORKSPACE = text("SELECT set_config('app.workspace_id', '', true)")
 
 
 def _display_name_for(identity: VerifiedIdentity) -> str:
@@ -65,6 +72,8 @@ class SqlIdentityBootstrap:
     default_role: str = "member"
     provider: str = "oidc"
     auto_provision_default_membership: bool = False
+    # When grants are read, as `SqlMembershipLookup` reads them.
+    clock: UtcClock = field(default_factory=SystemClock)
 
     async def bootstrap(self, identity: VerifiedIdentity) -> BootstrapView:
         async with self.session_factory() as session, session.begin():
@@ -226,6 +235,7 @@ class SqlIdentityBootstrap:
                 sa.select(
                     tables.memberships.c.workspace_id,
                     tables.memberships.c.role_keys,
+                    tables.memberships.c.permission_set_keys,
                     tables.workspaces.c.slug.label("workspace_slug"),
                     tables.workspaces.c.name.label("workspace_name"),
                     tables.tenants.c.id.label("tenant_id"),
@@ -241,7 +251,7 @@ class SqlIdentityBootstrap:
                         tables.memberships.c.tenant_id == tables.tenants.c.id,
                     )
                 )
-                .where(tables.memberships.c.user_id == user_id)
+                .where(tables.memberships.c.user_id == user_id, in_open_workspace())
             )
         ).all()
         if not rows:
@@ -250,21 +260,33 @@ class SqlIdentityBootstrap:
         role_keys: set[str] = set()
         for row in rows:
             role_keys.update(row.role_keys)
-        scope_by_role: dict[str, list[str]] = {}
+        name_by_role: dict[str, str] = {}
         if role_keys:
-            role_rows = await session.execute(
-                sa.select(tables.roles.c.key, tables.roles.c.scopes).where(
+            name_rows = await session.execute(
+                sa.select(tables.roles.c.key, tables.roles.c.name).where(
                     tables.roles.c.key.in_(role_keys)
                 )
             )
-            for key, role_scopes in role_rows:
-                scope_by_role[key] = list(role_scopes)
+            name_by_role = {row.key: row.name for row in name_rows}
 
         views: list[WorkspaceMembershipView] = []
+        at = self.clock.now()
         for row in rows:
-            scopes: set[str] = set()
-            for key in row.role_keys:
-                scopes.update(scope_by_role.get(key, []))
+            # The same union the access context resolves (roles, permission
+            # sets and grants in force), so the screen is never told less than
+            # the API allows. Grants are read under each membership's own
+            # tenant and workspace, this person's rows found above.
+            granted = await granted_set_keys(
+                session, row.tenant_id, row.workspace_id, at, user_id=user_id
+            )
+            scopes = (
+                await effective_scopes(
+                    session,
+                    frozenset(row.role_keys),
+                    frozenset(row.permission_set_keys),
+                    granted.get(user_id, frozenset()),
+                )
+            ).scopes
             views.append(
                 WorkspaceMembershipView(
                     tenant_id=row.tenant_id,
@@ -275,6 +297,12 @@ class SqlIdentityBootstrap:
                     workspace_name=row.workspace_name,
                     roles=tuple(sorted(row.role_keys)),
                     scopes=tuple(sorted(scopes)),
+                    role_names={
+                        key: name_by_role[key] for key in row.role_keys if key in name_by_role
+                    },
                 )
             )
+        # Back to the tenant `bootstrap` pinned, and no workspace.
+        await session.execute(_SET_TENANT, {"tenant_id": str(self.default_tenant_id)})
+        await session.execute(_CLEAR_WORKSPACE)
         return tuple(views)

@@ -11,7 +11,8 @@ import {
   type ReactNode,
 } from "react";
 import { API_BASE_URL, AUTH_MODE } from "./config";
-import { getKeycloak } from "./keycloak";
+import { getKeycloak, initKeycloak } from "./keycloak";
+import { isSignInFree } from "./public-paths";
 import {
   clearActiveWorkspace,
   clearDevToken,
@@ -19,6 +20,14 @@ import {
   purgeLegacyDemoTokens,
   setActiveWorkspace,
 } from "../session";
+import { useSupportGrant } from "../support/session";
+import { endPushOnSignOut } from "../push";
+import { BootstrapRefused, signInFailure } from "./sign-in-failure";
+import {
+  markSessionAlive,
+  markSessionEnded,
+  tokenExpiry,
+} from "../session-expiry";
 
 export interface Membership {
   tenantId: string;
@@ -28,7 +37,10 @@ export interface Membership {
   workspaceSlug: string;
   workspaceName: string;
   roles: string[];
+  /** What the membership may do: its roles' and its permission sets' scopes. */
   scopes: string[];
+  /** Each role key's name in the role catalogue (`platform.roles.name`). */
+  roleNames: Record<string, string>;
 }
 
 export type AuthStatus =
@@ -49,6 +61,8 @@ interface AuthContextValue {
   scopes: string[];
   /** ADR-002: a global provisioning authority. May hold no tenant membership. */
   isPlatformOperator: boolean;
+  /** ADR 0024: a member of the support team. May hold no tenant membership. */
+  isSupportStaff: boolean;
   hasScope: (scope: string) => boolean;
   hasRole: (role: string) => boolean;
   login: () => void;
@@ -56,6 +70,18 @@ interface AuthContextValue {
   logout: () => void;
   selectWorkspace: (workspaceId: string) => void;
   refreshDevSession: () => void;
+  /** Read `/auth/bootstrap` again with the current sign-in, after something
+   * changed who this person is (first setup made them an operator). */
+  reloadBootstrap: () => Promise<void>;
+  /** When the sign-in ends (ms), as the tokens say; null when unknown. */
+  sessionExpiresAt: number | null;
+  /** Ask for more time; true when the end moved later. */
+  extendSession: () => Promise<boolean>;
+  /** Sign in again and come back to this page. Navigates: the person presses it. */
+  reauthenticate: () => void;
+  /** Keycloak's own password page, then back to this page; null when there
+   * is no Keycloak (dev mode) and so no password to change. */
+  changePassword: (() => void) | null;
 }
 
 interface BootstrapMembership {
@@ -67,6 +93,7 @@ interface BootstrapMembership {
   workspace_name: string;
   roles: string[];
   scopes: string[];
+  role_names?: Record<string, string>;
 }
 
 interface BootstrapResponse {
@@ -76,6 +103,7 @@ interface BootstrapResponse {
   display_name: string;
   memberships: BootstrapMembership[];
   is_platform_operator?: boolean;
+  is_support_staff?: boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -90,6 +118,7 @@ function mapMembership(m: BootstrapMembership): Membership {
     workspaceName: m.workspace_name,
     roles: m.roles,
     scopes: m.scopes,
+    roleNames: m.role_names ?? {},
   };
 }
 
@@ -98,9 +127,21 @@ async function fetchBootstrap(token: string): Promise<BootstrapResponse> {
     headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
   });
   if (!res.ok) {
-    throw new Error(`bootstrap failed (HTTP ${res.status})`);
+    throw new BootstrapRefused(res.status);
   }
   return (await res.json()) as BootstrapResponse;
+}
+
+/** When the Keycloak sign-in ends: the refresh token's expiry (the SSO
+ * session), else the access token's, in THIS DEVICE's clock. The expiry is
+ * Keycloak's clock; keycloak-js measures how far this device's is from it
+ * when a token arrives (`timeSkew`, seconds), and a device whose clock runs
+ * ahead of the server's read every fresh sign-in as already over (found at
+ * the site). The banner compares it with this device's now. */
+function keycloakSessionEnd(): number | null {
+  const kc = getKeycloak();
+  const exp = kc.refreshTokenParsed?.exp ?? kc.tokenParsed?.exp;
+  return typeof exp === "number" ? (exp + (kc.timeSkew ?? 0)) * 1000 : null;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -113,6 +154,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [memberships, setMemberships] = useState<Membership[]>([]);
   const [active, setActive] = useState<Membership | null>(null);
   const [isPlatformOperator, setIsPlatformOperator] = useState(false);
+  const [isSupportStaff, setIsSupportStaff] = useState(false);
+  const [sessionExpiresAt, setSessionExpiresAt] = useState<number | null>(null);
   const initStarted = useRef(false);
 
   const activate = useCallback(
@@ -141,11 +184,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setMemberships(list);
       const operator = data.is_platform_operator ?? false;
       setIsPlatformOperator(operator);
+      const support = data.is_support_staff ?? false;
+      setIsSupportStaff(support);
       if (list.length === 0) {
-        // A Platform Operator commonly holds no tenant membership (ADR-002);
-        // still let them in so they can reach /platform. Everyone else lands
-        // on the "no workspace, contact an admin" screen.
-        setStatus(operator ? "ready" : "no-workspace");
+        // A Platform Operator (ADR-002) or a support staff member (ADR 0024)
+        // commonly holds no tenant membership; still let them in, to
+        // /platform or /support. Everyone else lands on the "no workspace,
+        // contact an admin" screen.
+        setStatus(operator || support ? "ready" : "no-workspace");
         return;
       }
       const previous =
@@ -169,10 +215,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
     setStatus("loading");
+    setSessionExpiresAt(tokenExpiry(token));
     fetchBootstrap(token)
       .then(applyBootstrap)
       .catch((e: unknown) => {
-        setError(e instanceof Error ? e.message : "bootstrap error");
+        setError(signInFailure(e));
         setStatus("error");
       });
   }, [applyBootstrap]);
@@ -180,6 +227,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (initStarted.current) return;
     initStarted.current = true;
+
+    // A page opened without signing in (public-paths.ts): no sign-in starts,
+    // and the page signs in itself when the person is ready.
+    if (isSignInFree(window.location.pathname)) {
+      setStatus("unauthenticated");
+      return;
+    }
 
     if (AUTH_MODE === "dev") {
       loadDevSession();
@@ -193,7 +247,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const kc = getKeycloak();
     // `login-required`: an unauthenticated visit goes straight to the Keycloak
     // page (which carries the Google/Microsoft buttons) — no in-app stopover.
-    kc.init({
+    // Through `initKeycloak`: once per page load, however often this mounts.
+    initKeycloak({
       onLoad: "login-required",
       pkceMethod: "S256",
       checkLoginIframe: false,
@@ -205,26 +260,58 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setStatus("unauthenticated");
           return;
         }
+        setSessionExpiresAt(keycloakSessionEnd());
+        kc.onAuthRefreshSuccess = () => {
+          // A refresh that worked shows the SSO session alive: a 401 that
+          // raced an expiring access token does not leave the banner up.
+          markSessionAlive();
+          setSessionExpiresAt(keycloakSessionEnd());
+        };
         kc.onTokenExpired = () => {
-          // Refresh in place; when the SSO session itself has expired, fall
-          // back to a full sign-in instead of limping on with a dead token.
-          kc.updateToken(30).catch(() => {
-            clearActiveWorkspace();
-            void kc.login({ redirectUri: window.location.href });
-          });
+          // Refresh in place; when the SSO session itself has expired, say so
+          // and let the person sign in again when they are ready. A redirect
+          // from here would throw away whatever was being typed.
+          kc.updateToken(30).catch(() => markSessionEnded());
         };
         try {
           applyBootstrap(await fetchBootstrap(kc.token));
         } catch (e) {
-          setError(e instanceof Error ? e.message : "bootstrap error");
+          setError(signInFailure(e));
           setStatus("error");
         }
       })
       .catch((e: unknown) => {
-        setError(e instanceof Error ? e.message : "keycloak init failed");
+        setError(signInFailure(e));
         setStatus("error");
       });
   }, [applyBootstrap, loadDevSession]);
+
+  const reloadBootstrap = useCallback(async () => {
+    const token = AUTH_MODE === "dev" ? devToken() : getKeycloak().token;
+    if (!token) throw new Error("not signed in");
+    applyBootstrap(await fetchBootstrap(token));
+  }, [applyBootstrap]);
+
+  const extendSession = useCallback(async () => {
+    if (AUTH_MODE === "dev") return false; // a dev token has no refresh
+    const before = keycloakSessionEnd();
+    try {
+      await getKeycloak().updateToken(-1);
+    } catch {
+      return false;
+    }
+    const after = keycloakSessionEnd();
+    setSessionExpiresAt(after);
+    return after !== null && (before === null || after > before);
+  }, []);
+
+  const reauthenticate = useCallback(() => {
+    if (AUTH_MODE === "dev") {
+      window.location.href = "/dev-login";
+      return;
+    }
+    void getKeycloak().login({ redirectUri: window.location.href });
+  }, []);
 
   const login = useCallback(() => {
     if (AUTH_MODE === "dev") {
@@ -232,6 +319,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
     void getKeycloak().login({ redirectUri: window.location.origin });
+  }, []);
+
+  // keycloak-js 26 `action`: Keycloak runs its UPDATE_PASSWORD required action
+  // (asking for the password again when the sign-in is old) and comes back.
+  const changePassword = useCallback(() => {
+    void getKeycloak().login({
+      action: "UPDATE_PASSWORD",
+      redirectUri: window.location.href,
+    });
   }, []);
 
   const register = useCallback(() => {
@@ -242,14 +338,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void getKeycloak().register({ redirectUri: window.location.origin });
   }, []);
 
+  // Signing out ends this device's pushes first, while the
+  // workspace and the token the call needs are still stored; a second press
+  // during that wait does nothing.
+  const signingOut = useRef(false);
   const logout = useCallback(() => {
-    clearActiveWorkspace();
-    if (AUTH_MODE === "dev") {
-      clearDevToken();
-      window.location.href = "/dev-login";
-      return;
-    }
-    void getKeycloak().logout({ redirectUri: window.location.origin });
+    if (signingOut.current) return;
+    signingOut.current = true;
+    void (async () => {
+      try {
+        await endPushOnSignOut();
+        clearActiveWorkspace();
+        if (AUTH_MODE === "dev") {
+          clearDevToken();
+          window.location.href = "/dev-login";
+          return;
+        }
+        await getKeycloak().logout({ redirectUri: window.location.origin });
+      } catch {
+        // Still signed in: the button works again.
+        signingOut.current = false;
+      }
+    })();
   }, []);
 
   const selectWorkspace = useCallback(
@@ -262,9 +372,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [memberships, activate, subject, displayName],
   );
 
+  // Under an open support grant the server acts on the grant alone: no role,
+  // the grant's stamped scopes (ADR 0024). The screens show the same.
+  const grant = useSupportGrant();
   const value = useMemo<AuthContextValue>(() => {
-    const roles = active?.roles ?? [];
-    const scopes = active?.scopes ?? [];
+    const roles = grant ? [] : (active?.roles ?? []);
+    const scopes = grant ? grant.scopes : (active?.scopes ?? []);
     return {
       mode: AUTH_MODE,
       status,
@@ -278,6 +391,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       roles,
       scopes,
       isPlatformOperator,
+      isSupportStaff,
       hasScope: (scope: string) =>
         roles.includes("platform_admin") || scopes.includes(scope),
       hasRole: (role: string) => roles.includes(role),
@@ -286,6 +400,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       logout,
       selectWorkspace,
       refreshDevSession: loadDevSession,
+      reloadBootstrap,
+      sessionExpiresAt,
+      extendSession,
+      reauthenticate,
+      changePassword: AUTH_MODE === "dev" ? null : changePassword,
     };
   }, [
     status,
@@ -296,12 +415,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     email,
     memberships,
     active,
+    grant,
     isPlatformOperator,
+    isSupportStaff,
     login,
     register,
     logout,
     selectWorkspace,
     loadDevSession,
+    reloadBootstrap,
+    sessionExpiresAt,
+    extendSession,
+    reauthenticate,
+    changePassword,
   ]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

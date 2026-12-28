@@ -1,14 +1,13 @@
 import { theme } from "antd";
 import { describe, expect, it } from "vitest";
-import {
-  buildTheme,
-  type ColorMode,
-} from "../../../../packages/typescript/ui/src/theme";
+import { appTheme } from "../../../../packages/typescript/ui/src/theme";
 
 /**
- * Text the platform draws in a status or danger colour stays readable in both
- * modes (WCAG AA, 4.5:1). The values come from the theme itself, through
- * antd's own token derivation, so a palette change is measured, not trusted.
+ * Text the platform draws in a status or danger colour stays readable (WCAG
+ * AA, 4.5:1). The product's theme is light only (Indigo Pulse, no dark mode;
+ * only the sidebar is dark, measured in theme.test.ts).
+ * The values come from the theme itself, through antd's own token
+ * derivation, so a palette change is measured, not trusted.
  */
 
 function luminance(hex: string): number {
@@ -36,10 +35,8 @@ function hex(value: unknown): string {
   return text;
 }
 
-const MODES: ColorMode[] = ["light", "dark"];
-
-describe.each(MODES)("the %s theme", (mode) => {
-  const config = buildTheme(mode, "Be Vietnam Pro");
+describe("the theme", () => {
+  const config = appTheme;
   const token = theme.getDesignToken(config);
   const components = config.components ?? {};
   const backgrounds = {
@@ -79,5 +76,10 @@ describe.each(MODES)("the %s theme", (mode) => {
     const label = button?.dangerColor ?? token.colorTextLightSolid;
     expect(contrast(hex(base), backgrounds.card)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(hex(label), hex(base))).toBeGreaterThanOrEqual(4.5);
+  });
+  it("hovers a table row in an opaque colour, so a fixed column hides what scrolls under it", () => {
+    const table = components.Table as { rowHoverBg?: string } | undefined;
+    // Indigo's surface2, opaque as before.
+    expect(hex(table?.rowHoverBg)).toBe("#f8f6fc");
   });
 });

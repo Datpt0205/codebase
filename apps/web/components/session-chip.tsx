@@ -1,25 +1,21 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import {
-  Avatar,
-  Button,
-  Dropdown,
-  Flex,
-  Tag,
-  Typography,
-  type MenuProps,
-} from "antd";
-import { AuditOutlined, DownOutlined, LogoutOutlined } from "@ant-design/icons";
+  BellOutlined,
+  EditOutlined,
+  KeyOutlined,
+  LogoutOutlined,
+  ProfileOutlined,
+} from "@ant-design/icons";
+import { Avatar, Button, Dropdown, theme, Typography } from "antd";
 import { useAuth } from "../lib/auth/auth-context";
+import { initials } from "../lib/initials";
 import { NAV_ITEMS } from "../lib/nav/registry";
-import { OPERATOR_LABEL, roleLabel } from "../lib/nav/roles";
-
-// Seniority low → high. Only the most senior role is shown, by its full name,
-// so two different admins never both read as a bare "admin". A platform
-// operator outranks every in-tenant role. A role a bounded context adds is
-// unranked and therefore only shown when the person holds nothing else.
-const ROLE_RANK = ["member", "approver", "org_admin", "platform_admin"];
+import { displayRole } from "../lib/nav/roles";
+import { MailSignatureDialog } from "./mail-signature";
+import { PushSettingsDialog } from "./push-settings";
 
 // The menu's second door to the audit trail reads its scope from the nav
 // registry's entry, the one owner of "who is offered /audit": hard-coding a
@@ -27,80 +23,157 @@ const ROLE_RANK = ["member", "approver", "org_admin", "platform_admin"];
 // (approval-audit-and-workspace/02).
 const AUDIT_LOG = NAV_ITEMS.find((item) => item.href === "/audit");
 
-function tagColor(role: string | undefined, operator: boolean): string {
-  if (operator || role === "platform_admin" || role === "org_admin")
-    return "gold";
-  if (role === "approver") return "green";
-  return "default";
-}
-
-/** Header chip: who is signed in, where to go next, and sign-out. */
-export function SessionChip() {
-  const { status, displayName, roles, isPlatformOperator, logout, hasScope } =
-    useAuth();
-
+/**
+ * The account at the end of the navbar: initials, and on a wide screen the
+ * name and the role the person works as; the menu repeats them with the
+ * email, the activity log where the person may read it, "Đổi mật khẩu" where
+ * the sign-in is Keycloak's, and sign-out. The
+ * role comes from `displayRole`, which names a context's role from the role
+ * catalogue.
+ */
+export function SessionChip({
+  contextPrefix = null,
+}: {
+  /** The role prefix of the context the bar is, when it is one. */
+  contextPrefix?: string | null;
+}) {
+  const {
+    status,
+    displayName,
+    email,
+    roles,
+    active,
+    isPlatformOperator,
+    logout,
+    hasScope,
+    changePassword,
+  } = useAuth();
+  const { token } = theme.useToken();
+  const [pushOpen, setPushOpen] = useState(false);
+  const [signatureOpen, setSignatureOpen] = useState(false);
   if (status !== "ready") return null;
 
-  const topRole = [...roles].sort(
-    (a, b) => ROLE_RANK.indexOf(b) - ROLE_RANK.indexOf(a),
-  )[0];
-  // A platform operator (creates tenants) outranks any in-tenant role.
-  const roleText = isPlatformOperator
-    ? OPERATOR_LABEL
-    : topRole
-      ? roleLabel(topRole)
-      : null;
-  const color = tagColor(topRole, isPlatformOperator);
+  const role = displayRole({
+    roles,
+    roleNames: active?.roleNames ?? {},
+    contextPrefix,
+    isPlatformOperator,
+  });
   const name = displayName || "Người dùng";
 
-  const items: MenuProps["items"] = [
-    {
-      key: "who",
-      type: "group",
-      label: (
-        <Flex vertical gap={4}>
-          <Typography.Text strong ellipsis>
-            {name}
-          </Typography.Text>
-          {roleText && (
-            <span>
-              <Tag color={color}>{roleText}</Tag>
-            </span>
-          )}
-        </Flex>
-      ),
-    },
-    { type: "divider" },
-    ...(AUDIT_LOG && (!AUDIT_LOG.scope || hasScope(AUDIT_LOG.scope))
-      ? [
-          {
-            key: "audit",
-            icon: <AuditOutlined aria-hidden />,
-            label: <Link href={AUDIT_LOG.href}>{AUDIT_LOG.label}</Link>,
-          },
-        ]
-      : []),
-    {
-      key: "logout",
-      icon: <LogoutOutlined aria-hidden />,
-      danger: true,
-      label: "Đăng xuất",
-      onClick: logout,
-    },
-  ];
-
   return (
-    <Dropdown menu={{ items }} trigger={["click"]} placement="bottomRight">
-      <Button type="text" className="!px-1.5" aria-label={`Tài khoản: ${name}`}>
-        <Avatar size="small">{name.charAt(0).toUpperCase()}</Avatar>
-        <span className="hidden max-w-[9rem] truncate sm:inline">{name}</span>
-        {roleText && (
-          <Tag color={color} className="!me-0 hidden md:inline-block">
-            {roleText}
-          </Tag>
+    <>
+      <Dropdown
+        trigger={["click"]}
+        placement="bottomRight"
+        popupRender={(menu) => (
+          <div
+            className="w-72 max-w-[90vw] overflow-hidden"
+            style={{
+              background: token.colorBgElevated,
+              borderRadius: token.borderRadiusLG,
+              boxShadow: token.boxShadowSecondary,
+            }}
+          >
+            <div className="flex flex-col gap-0.5 px-4 pb-2 pt-3">
+              <Typography.Text strong>{name}</Typography.Text>
+              {email ? (
+                <Typography.Text type="secondary">{email}</Typography.Text>
+              ) : null}
+              {role ? <Typography.Text>{role}</Typography.Text> : null}
+            </div>
+            {menu}
+          </div>
         )}
-        <DownOutlined aria-hidden className="text-xs" />
-      </Button>
-    </Dropdown>
+        menu={{
+          items: [
+            ...(AUDIT_LOG && (!AUDIT_LOG.scope || hasScope(AUDIT_LOG.scope))
+              ? [
+                  {
+                    key: "audit",
+                    icon: <ProfileOutlined aria-hidden />,
+                    label: <Link href="/audit">Nhật ký hoạt động</Link>,
+                  },
+                ]
+              : []),
+            {
+              // Web Push on this device.
+              key: "push",
+              icon: <BellOutlined aria-hidden />,
+              label: "Thông báo trên điện thoại",
+              onClick: () => setPushOpen(true),
+            },
+            {
+              // The signature of mail a DW sends as the person.
+              key: "signature",
+              icon: <EditOutlined aria-hidden />,
+              label: "Chữ ký thư",
+              onClick: () => setSignatureOpen(true),
+            },
+            ...(changePassword
+              ? [
+                  {
+                    key: "password",
+                    icon: <KeyOutlined aria-hidden />,
+                    label: "Đổi mật khẩu",
+                    onClick: changePassword,
+                  },
+                ]
+              : []),
+            {
+              key: "logout",
+              icon: <LogoutOutlined aria-hidden />,
+              label: "Đăng xuất",
+              onClick: logout,
+            },
+          ],
+        }}
+      >
+        <Button
+          type="text"
+          className="h-auto px-1 py-1"
+          aria-label={`Tài khoản: ${name}${role ? `, ${role}` : ""}`}
+        >
+          <span className="flex items-center gap-2">
+            <Avatar
+              size={32}
+              style={{
+                backgroundColor: token.colorFill,
+                color: token.colorText,
+                fontSize: token.fontSizeSM,
+                fontWeight: token.fontWeightStrong,
+              }}
+            >
+              {initials(name)}
+            </Avatar>
+            <span className="hidden min-w-0 flex-col items-start leading-tight 2xl:flex">
+              <Typography.Text
+                strong
+                ellipsis
+                className="max-w-44 leading-tight"
+                style={{ fontSize: token.fontSizeSM + 1 }}
+              >
+                {name}
+              </Typography.Text>
+              {role ? (
+                <Typography.Text
+                  type="secondary"
+                  ellipsis
+                  className="max-w-44 leading-tight"
+                  style={{ fontSize: token.fontSizeSM }}
+                >
+                  {role}
+                </Typography.Text>
+              ) : null}
+            </span>
+          </span>
+        </Button>
+      </Dropdown>
+      <PushSettingsDialog open={pushOpen} onClose={() => setPushOpen(false)} />
+      <MailSignatureDialog
+        open={signatureOpen}
+        onClose={() => setSignatureOpen(false)}
+      />
+    </>
   );
 }

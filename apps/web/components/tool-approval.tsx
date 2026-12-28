@@ -46,6 +46,10 @@ const APPROVAL_TITLE: Record<string, string> = {};
  */
 const FIELD_LABEL: Record<string, string> = {};
 
+/** A UUID, or a long run of hex digits (a hash). */
+const MACHINE_VALUE =
+  /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(?:0x)?[0-9a-f]{24,})$/i;
+
 export function approvalTitle(approvalType: string): string {
   return APPROVAL_TITLE[approvalType] ?? "Yêu cầu phê duyệt";
 }
@@ -71,9 +75,12 @@ function rowsUnder(payload: Approval["payload"], key: string): Row[] {
       // tool whose arguments have shape supplies a preview instead - a list of
       // changes, say, already rendered as text.
       .filter(([, value]) => typeof value !== "object")
+      // An id or a hash tells the approver nothing (no id
+      // on a person's screen); the record it names is on the request.
+      .filter(([, value]) => !MACHINE_VALUE.test(String(value)))
       .map(([field, value]) => ({
         field,
-        label: FIELD_LABEL[field] ?? field,
+        label: FIELD_LABEL[field] ?? field.replace(/_/g, " "),
         value: String(value),
       }))
   );

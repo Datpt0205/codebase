@@ -1,9 +1,10 @@
-"""Integration: an approval's `required_scope`, from the pause to the decision (ADR 0004).
+"""Integration: an approval's `required_scope`, from the pause to the decision
+(ADR 0004-approval-decider-stamped-as-required-scope).
 
 Real Postgres end to end: the node's interrupt payload stamps the row, the CHECK
 refuses a malformed stamp and the run ends failed instead of parking, and
 `ApproveAndResumeService.decide` enforces the stamp before anything is written,
-and `platform_admin` does not pass it (2026-10-06). Whoever may not decide a
+and `platform_admin` does not pass it. Whoever may not decide a
 stamped request and did not ask for it does not find it at all: the decision
 answers 404, as the inbox does (amendment 2026-10-07).
 Another tenant's approval is not found, even by a holder of the scope; another
@@ -50,7 +51,8 @@ pytestmark = pytest.mark.integration
 
 
 def _sees(context: AccessContext) -> ApprovalAudience:
-    """What `context` may see of the approvals (ADR 0004), as the API asks it."""
+    """What `context` may see of the approvals
+    (ADR 0004-approval-decider-stamped-as-required-scope), as the API asks it."""
     return ApprovalAudience.of(context, ScopeAuthorizationService())
 
 
@@ -65,7 +67,12 @@ def build_stamping_graph(required_scope: object) -> Callable[[], StateGraph]:  #
 
     def factory() -> StateGraph:  # type: ignore[type-arg]
         def _review(state: DemoState) -> DemoState:
-            body: dict[str, Any] = {"approval_type": "demo.dispatch", "reason": "cần duyệt"}
+            # `makers` as every raiser names them: the requester alone.
+            body: dict[str, Any] = {
+                "approval_type": "demo.dispatch",
+                "reason": "cần duyệt",
+                "makers": [],
+            }
             if required_scope is not _ABSENT:
                 body["required_scope"] = required_scope
             decision: dict[str, Any] = interrupt(body)
@@ -179,7 +186,7 @@ async def _audit_actions(stack: Stack, run: RunContext) -> list[str]:
             PageRequest(limit=50, after=None, query=PageQuery(key="test.audit")),
             workspace_id=run.workspace_id,
         )
-    return [event.action for event in page.items if event.run_id == run.run_id]
+    return [e.event.action for e in page.items if e.event.run_id == run.run_id]
 
 
 def _assert_no_driver_text(error: dict[str, Any] | None) -> None:
@@ -197,7 +204,7 @@ def _assert_the_approval_was_not_found(error: NotFoundError, approval_id: uuid.U
     `decide` also reads the run, and `run not found` from worker_runs RLS is
     a NotFoundError too: a bare `pytest.raises(NotFoundError)` stayed green
     with RLS removed from approval_requests (round-2 mutation M15)."""
-    assert error.message == "approval request not found"
+    assert error.message == "Không tìm thấy yêu cầu duyệt này."
     assert error.details == {"approval_id": str(approval_id)}
 
 
@@ -291,7 +298,8 @@ async def test_the_stamp_decides_who_may_decide(urls: RuntimeUrls, worker_config
     await still_pending()
 
     # The right tenant, `approvals.decide` without the stamp: not found, the
-    # answer the inbox gives them too (ADR 0004, amendment 2026-10-07).
+    # answer the inbox gives them too (ADR 0004-approval-decider-stamped-as-required-scope,
+    # amendment 2026-10-07).
     with pytest.raises(NotFoundError) as hidden:
         await stack.approvals.decide(
             approval_id=approval_id,
@@ -351,8 +359,8 @@ def _platform_admin(*scopes: str, tenant: uuid.UUID, workspace: uuid.UUID) -> Ac
 async def test_platform_admin_does_not_pass_the_stamp(
     urls: RuntimeUrls, worker_config: Path
 ) -> None:
-    """ADR 0004 (2026-10-06): a platform operator is not the business's board. Same
-    tenant and workspace, approve and reject: not found (the amendment of
+    """ADR 0004-approval-decider-stamped-as-required-scope: a platform operator is not
+    the business's board. Same tenant and workspace, approve and reject: not found (the amendment of
     2026-10-07: they may not decide it, so they do not see it), nothing written,
     the run still parked. A holder of the scope then decides it as before."""
     run = make_run_context()

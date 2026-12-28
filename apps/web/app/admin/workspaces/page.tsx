@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import {
   Alert,
   App,
@@ -17,13 +17,16 @@ import {
   EditOutlined,
   InboxOutlined,
   PlusOutlined,
+  UndoOutlined,
 } from "@ant-design/icons";
 import type { AdminWorkspace } from "@dw/contracts";
 import { PageHeader, RegionState } from "@dw/ui";
+import { LoadError } from "../../../components/load-error";
 import { apiClient } from "../../../lib/session";
 import { useAuth } from "../../../lib/auth/auth-context";
 import { errorMessage as errorText } from "../../../lib/error-message";
 import { slugify } from "../../../lib/slug";
+import { useLoaded } from "../../../lib/use-loaded";
 
 export default function WorkspacesPage() {
   const { hasScope } = useAuth();
@@ -32,43 +35,41 @@ export default function WorkspacesPage() {
     return (
       <RegionState
         kind="forbidden"
-        description="Cần quyền quản lý workspace để xem trang này."
+        description="Cần quyền quản lý không gian làm việc để xem trang này."
       />
     );
   }
   return <WorkspacesManager />;
 }
 
+const readWorkspaces = () => apiClient().listAdminWorkspaces();
+
 function WorkspacesManager() {
-  const [workspaces, setWorkspaces] = useState<AdminWorkspace[] | null>(null);
+  const {
+    data: workspaces,
+    error: loadError,
+    reload,
+  } = useLoaded(readWorkspaces);
+  // What a press was refused with; the list's own failure is drawn in it.
   const [error, setError] = useState<string | null>(null);
-
-  const refresh = useCallback(async () => {
+  const refresh = () => {
     setError(null);
-    try {
-      setWorkspaces(await apiClient().listAdminWorkspaces());
-    } catch (e) {
-      setWorkspaces([]);
-      setError(errorText(e));
-    }
-  }, []);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    void reload();
+  };
 
   return (
     <div className="mx-auto max-w-4xl">
       <PageHeader
         icon={<ClusterOutlined />}
-        title="Workspace"
-        subtitle="Các workspace (phòng ban) của công ty."
+        title="Không gian làm việc"
+        subtitle="Các không gian làm việc (phòng ban) của công ty."
       />
       <Flex vertical gap="middle">
         {error && <Alert type="error" showIcon title={error} />}
         <CreateWorkspaceCard onCreated={refresh} onError={setError} />
         <WorkspacesCard
           workspaces={workspaces}
+          loadError={loadError}
           onChanged={refresh}
           onError={setError}
         />
@@ -98,7 +99,7 @@ function CreateWorkspaceCard({
         name: name.trim(),
         slug: slug.trim(),
       });
-      message.success(`Đã tạo workspace “${name.trim()}”.`);
+      message.success(`Đã tạo không gian làm việc “${name.trim()}”.`);
       setName("");
       setSlug("");
       setSlugEdited(false);
@@ -111,7 +112,7 @@ function CreateWorkspaceCard({
   };
 
   return (
-    <Card title="Tạo workspace">
+    <Card title="Tạo không gian làm việc">
       <Typography.Paragraph type="secondary">
         Mã được sinh tự động từ tên.
       </Typography.Paragraph>
@@ -158,16 +159,21 @@ function CreateWorkspaceCard({
 
 function WorkspacesCard({
   workspaces,
+  loadError,
   onChanged,
   onError,
 }: {
   workspaces: AdminWorkspace[] | null;
+  loadError: unknown;
   onChanged: () => void;
   onError: (message: string) => void;
 }) {
   const [renameFor, setRenameFor] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
-  const { modal } = App.useApp();
+  const { message, modal } = App.useApp();
+  // Archiving lets nobody in: never the one the caller stands in (the API
+  // refuses it too).
+  const { active } = useAuth();
   const { token } = theme.useToken();
 
   const rename = async (workspaceId: string) => {
@@ -184,8 +190,9 @@ function WorkspacesCard({
 
   const archive = (workspace: AdminWorkspace) => {
     modal.confirm({
-      title: `Lưu trữ workspace “${workspace.name}”?`,
-      content: "Thành viên sẽ không vào workspace này được nữa.",
+      title: `Lưu trữ không gian làm việc “${workspace.name}”?`,
+      content:
+        "Thành viên sẽ không vào không gian làm việc này được nữa, cho tới khi mở lại.",
       okText: "Lưu trữ",
       okButtonProps: { danger: true },
       cancelText: "Hủy",
@@ -201,16 +208,31 @@ function WorkspacesCard({
     });
   };
 
+  const restore = async (workspace: AdminWorkspace) => {
+    try {
+      await apiClient().restoreWorkspace(workspace.workspace_id);
+      message.success(
+        `Đã mở lại “${workspace.name}”. Thành viên vào được với quyền cũ.`,
+      );
+      onChanged();
+    } catch (e) {
+      onError(errorText(e));
+    }
+  };
+
   return (
-    <Card title="Tất cả workspace">
+    <Card title="Tất cả không gian làm việc">
+      {loadError != null && (
+        <LoadError error={loadError} onRetry={onChanged} compact />
+      )}
       {workspaces === null ? (
-        <RegionState kind="loading" compact />
+        loadError == null && <RegionState kind="loading" compact />
       ) : workspaces.length === 0 ? (
         <RegionState
           kind="empty"
           compact
-          title="Chưa có workspace nào"
-          description="Tạo workspace đầu tiên ở trên."
+          title="Chưa có không gian làm việc nào"
+          description="Tạo không gian làm việc đầu tiên ở trên."
         />
       ) : (
         <ul className="m-0 list-none p-0">
@@ -245,7 +267,16 @@ function WorkspacesCard({
                   >
                     Đổi tên
                   </Button>
-                  {!w.archived && (
+                  {w.archived && (
+                    <Button
+                      size="small"
+                      icon={<UndoOutlined aria-hidden />}
+                      onClick={() => void restore(w)}
+                    >
+                      Mở lại
+                    </Button>
+                  )}
+                  {!w.archived && w.workspace_id !== active?.workspaceId && (
                     <Button
                       size="small"
                       icon={<InboxOutlined aria-hidden />}

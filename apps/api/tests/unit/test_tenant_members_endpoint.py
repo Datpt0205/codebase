@@ -74,6 +74,8 @@ class Repo:
             WS2: frozenset({"sales"}),
         }
         self.audits: list[AuditEvent] = []
+        # Whether PERSON is an account an automated lane acts as.
+        self.service = False
 
     async def role_catalog(self) -> dict[str, frozenset[str]]:
         return dict(ROLES)
@@ -99,12 +101,12 @@ class Repo:
         context: AccessContext,
         *,
         user_id: uuid.UUID,
-        plan: Callable[[Roles], Roles],
+        plan: Callable[[Roles, bool], Roles],
         audit: Callable[[MembershipChange], AuditEvent],
     ) -> list[MembershipChange]:
         if user_id != PERSON or not self.held:
-            raise NotFoundError("no such member in this tenant")
-        planned = plan(self.held)
+            raise NotFoundError("Không tìm thấy thành viên này trong công ty.")
+        planned = plan(self.held, self.service)
         changes = [
             MembershipChange(ws, self.held.get(ws, frozenset()), roles)
             for ws, roles in planned.items()
@@ -191,6 +193,16 @@ async def test_dropping_a_workspace_drops_its_cached_contexts() -> None:
     assert [m["workspace_id"] for m in response.json()["memberships"]] == [str(WS1)]
     assert cache.dropped == [membership_cache_pattern(TENANT, WS2)]
     assert [a.action for a in repo.audits] == ["platform.membership.revoke"]
+
+
+async def test_an_org_admin_changes_no_machine_accounts_roles_here_either() -> None:
+    repo, cache = Repo(), Cache()
+    repo.service = True
+    before = dict(repo.held)
+    response = await _put(_container(repo, cache, MemoryStore()), BODY)
+    assert response.status_code == 403, response.text
+    assert "tài khoản dịch vụ" in response.json()["message"]
+    assert (repo.held, repo.audits, cache.dropped) == (before, [], [])
 
 
 async def test_a_replayed_key_answers_the_same_and_audits_once() -> None:

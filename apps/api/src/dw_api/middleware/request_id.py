@@ -1,4 +1,5 @@
-"""Request-id middleware: every response carries a correlation id."""
+"""Request-id middleware: every response carries a correlation id, and so does
+every line logged while answering it."""
 
 from __future__ import annotations
 
@@ -8,6 +9,8 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.requests import Request
 from starlette.responses import Response
 
+from dw_kernel.log_context import log_scope
+
 REQUEST_ID_HEADER = "X-Request-ID"
 
 
@@ -16,6 +19,7 @@ class RequestIdMiddleware(BaseHTTPMiddleware):
         incoming = request.headers.get(REQUEST_ID_HEADER)
         request_id = incoming if incoming and len(incoming) <= 128 else str(uuid.uuid4())
         request.state.request_id = request_id
-        response = await call_next(request)
+        with log_scope(request=request_id):
+            response = await call_next(request)
         response.headers[REQUEST_ID_HEADER] = request_id
         return response

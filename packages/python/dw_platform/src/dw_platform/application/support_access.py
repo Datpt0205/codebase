@@ -46,7 +46,7 @@ from dw_kernel.ids import TenantId, UserId, WorkspaceId
 from dw_kernel.ports import IdGenerator, UtcClock
 from dw_platform.application.access_context import AccessContext, SupportScope
 from dw_platform.application.authorization import permission_denied
-from dw_platform.domain.audit import AuditEvent
+from dw_platform.domain.audit import SUPPORT_GRANT_DETAIL, AuditEvent
 
 SUPPORT_GRANT_SCOPE = "support.grant"
 SUPPORT_REQUEST_SCOPE = "support.request"
@@ -117,7 +117,7 @@ _OPEN = frozenset(
 def support_staff_not_member() -> ConflictError:
     """The refusal every membership path gives a support staff member (SA9, TM3)."""
     return ConflictError(
-        "a support staff member cannot be a member of a customer's tenant",
+        "Nhân viên hỗ trợ không được là thành viên của công ty khách.",
         details={"reason_code": SupportRefusal.STAFF_NOT_MEMBER.value},
     )
 
@@ -423,7 +423,7 @@ class SupportGrantService:
         scope_set = self.catalog.get(command.scope_set_key)
         if scope_set is None:
             raise DomainError(
-                "no such support scope set",
+                "Không có phạm vi hỗ trợ này. Tải lại trang rồi chọn lại.",
                 details={
                     "reason_code": SupportRefusal.SCOPE_SET_UNKNOWN.value,
                     "scope_set_key": command.scope_set_key,
@@ -431,7 +431,7 @@ class SupportGrantService:
             )
         if command.resource_type not in scope_set.resource_types:
             raise DomainError(
-                "this scope set is not offered for that resource type",
+                "Phạm vi hỗ trợ này không dùng được cho loại dữ liệu đã chọn.",
                 details={
                     "reason_code": SupportRefusal.RESOURCE_TYPE_NOT_OFFERED.value,
                     "resource_types": sorted(scope_set.resource_types),
@@ -440,7 +440,7 @@ class SupportGrantService:
         reason = _checked_reason(command.reason)
         if not 1 <= command.duration_hours <= MAX_DURATION_HOURS:
             raise DomainError(
-                "duration must be 1 to 336 hours",
+                "Thời hạn từ 1 đến 336 giờ.",
                 details={"duration_hours": command.duration_hours},
             )
         label = await self._label(context, command.resource_type, command.resource_id)
@@ -533,7 +533,9 @@ class SupportGrantService:
     async def _get(self, context: AccessContext, grant_id: UUID) -> SupportGrant:
         grant = await self.repo.get(context, grant_id)
         if grant is None:
-            raise NotFoundError("support grant not found", details={"grant_id": str(grant_id)})
+            raise NotFoundError(
+                "Không tìm thấy quyền hỗ trợ này.", details={"grant_id": str(grant_id)}
+            )
         return grant
 
     async def _change(
@@ -574,7 +576,7 @@ class SupportGrantService:
                 else await describer.describe(context, resource_type, resource_id)
             )
         if name is None:
-            raise NotFoundError("resource not found in this workspace")
+            raise NotFoundError("Không tìm thấy hồ sơ này trong không gian làm việc.")
         return name[:200]
 
     async def _views(self, grants: list[SupportGrant]) -> list[SupportGrantView]:
@@ -631,7 +633,7 @@ def support_grant_audit(
         resource_id=str(grant.id),
         occurred_at=occurred_at,
         details={
-            "support_grant_id": str(grant.id),
+            SUPPORT_GRANT_DETAIL: str(grant.id),
             "code": grant.code,
             "scope_set_key": grant.scope_set_key,
             "resource_type": grant.resource_type,
@@ -644,7 +646,7 @@ def support_grant_audit(
 def _require_enabled(context: AccessContext) -> None:
     if not context.has_feature(SUPPORT_ACCESS_FEATURE):
         raise PermissionDeniedError(
-            "support access is not enabled for this organisation",
+            "Công ty chưa được bật quyền hỗ trợ. Hãy nhờ người vận hành nền tảng bật.",
             details={"reason_code": SupportRefusal.NOT_ENABLED.value},
         )
 
@@ -668,7 +670,7 @@ def _require_holds(context: AccessContext, scopes: frozenset[str]) -> None:
     missing = scopes - context.scopes
     if missing:
         raise PermissionDeniedError(
-            "you can only grant scopes you hold yourself",
+            "Bạn chỉ cấp được những quyền mà chính bạn đang có.",
             details={
                 "reason_code": SupportRefusal.SCOPE_NOT_HELD.value,
                 "scopes": sorted(missing),
@@ -685,7 +687,7 @@ def _require_status(
 
 def _wrong_status(status: GrantStatus | None) -> ConflictError:
     return ConflictError(
-        "the support grant is not in a state that allows this",
+        "Quyền hỗ trợ này đã sang trạng thái khác. Tải lại trang.",
         details={
             "reason_code": SupportRefusal.WRONG_STATUS.value,
             **({"status": status.value} if status is not None else {}),
@@ -696,11 +698,11 @@ def _wrong_status(status: GrantStatus | None) -> ConflictError:
 def _checked_reason(reason: str) -> str:
     stripped = reason.strip()
     if not 1 <= len(stripped) <= MAX_REASON_LENGTH:
-        raise DomainError("a reason of 1 to 300 characters is required")
+        raise DomainError("Ghi lý do, tối đa 300 ký tự.")
     return stripped
 
 
-# ---- the support context (ticket 02) ---------------------------------------
+# ---- the support context ---------------------------------------
 
 # RFC 8176 method names that mean a second factor. Keycloak 26.7 emits `otp`
 # for an OTP execution that carries an authentication reference (measured
@@ -818,7 +820,7 @@ class SupportAccessContextFactory:
     async def _context(self, principal_id: UUID, grant_id: UUID) -> AccessContext:
         grant = await self.grants.grant_for_staff(principal_id, grant_id)
         if grant is None:
-            raise NotFoundError("support grant not found")
+            raise NotFoundError("Không tìm thấy quyền hỗ trợ này.")
         now = self.clock.now()
         granter_scopes = (
             await self.member_scopes.scopes_of(
@@ -844,7 +846,7 @@ class SupportAccessContextFactory:
         if plan is None or SUPPORT_ACCESS_FEATURE not in plan.feature_flags:
             raise support_access_refused(
                 SupportRefusal.NOT_ENABLED,
-                "support access is not enabled for this organisation",
+                "Công ty chưa được bật quyền hỗ trợ. Hãy nhờ người vận hành nền tảng bật.",
             )
         return AccessContext(
             tenant_id=grant.tenant_id,
@@ -886,7 +888,7 @@ def support_access_audit(
         resource_id=str(context.support.grant_id),
         occurred_at=occurred_at,
         details={
-            "support_grant_id": str(context.support.grant_id),
+            SUPPORT_GRANT_DETAIL: str(context.support.grant_id),
             "code": context.support.code,
             "method": method,
             "route": route,

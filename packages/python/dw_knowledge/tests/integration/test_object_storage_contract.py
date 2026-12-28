@@ -6,7 +6,8 @@ and every unit test of those callers uses a fake. So nothing else asks the
 real server whether the adapter's promises hold: a missing bucket is created,
 bytes round-trip, a prefix lists every key under it at any depth and nothing
 outside it, a missing key reads as `NotFoundError`, a delete removes, and a
-request that carries no signature is refused.
+request that carries no signature is refused; and the keys last written
+before a time are listed by that time, a PUT of the same bytes renewing it.
 
 This is the test to run against a new server before the stack moves to it. The
 S3 server is replaceable: MinIO withdrew its images from two registries in one
@@ -16,10 +17,12 @@ year. The contract is not replaceable.
 from __future__ import annotations
 
 import asyncio
+import time
 import urllib.error
 import urllib.request
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from minio import Minio
@@ -94,6 +97,31 @@ def test_a_delete_removes_the_object(storage: MinioObjectStorageAdapter) -> None
     with pytest.raises(NotFoundError):
         asyncio.run(storage.get_object("t1/gone.txt"))
     assert asyncio.run(storage.list_objects("t1/")) == []
+
+
+def test_keys_before_a_time_are_those_last_written_before_it_and_a_put_renews_one(
+    storage: MinioObjectStorageAdapter,
+) -> None:
+    """A context's orphan sweep deletes only what was last
+    written before its grace, and its dedupe is safe only if a PUT of the
+    same bytes renews the time the server lists. Both asked of the server.
+    Its times are whole seconds, hence the waits."""
+    asyncio.run(storage.put_object("t1/w1/sales/chat-files/a", b"a", "application/pdf"))
+    asyncio.run(storage.put_object("t1/w1/sales/chat-files/b", b"b", "application/pdf"))
+    asyncio.run(storage.put_object("t1/w1/other/c", b"c", "application/pdf"))
+    time.sleep(2.1)
+    between = datetime.now(UTC)
+    time.sleep(1.1)
+    # The same bytes again, as a second upload of one file writes them.
+    asyncio.run(storage.put_object("t1/w1/sales/chat-files/b", b"b", "application/pdf"))
+
+    before = asyncio.run(storage.keys_before("t1/w1/sales/chat-files/", between))
+    later = asyncio.run(
+        storage.keys_before("t1/w1/sales/chat-files/", datetime.now(UTC) + timedelta(seconds=5))
+    )
+
+    assert before == ["t1/w1/sales/chat-files/a"]
+    assert sorted(later) == ["t1/w1/sales/chat-files/a", "t1/w1/sales/chat-files/b"]
 
 
 def test_the_store_refuses_an_unsigned_request(client: Minio) -> None:

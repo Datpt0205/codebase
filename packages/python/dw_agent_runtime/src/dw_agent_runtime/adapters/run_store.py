@@ -23,8 +23,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from dw_agent_runtime.adapters.runtime_tables import worker_runs
 from dw_agent_runtime.contracts import RunContext, WorkerDefinition
+from dw_agent_runtime.model.run_policy import RESUME_MAX_ATTEMPTS, resume_retry_seconds
 from dw_kernel.autonomy import AutonomyLevel
 from dw_kernel.errors import ConflictError, NotFoundError
+from dw_platform.adapters.persistence.integrity import constraint_of
 
 # Migration 0015. Matched by name so an unrelated constraint violation stays a
 # bug report rather than being reported to the user as "already in flight".
@@ -50,10 +52,27 @@ _SET_TENANT = text("SELECT set_config('app.tenant_id', :tenant_id, true)")
 # to LISTEN, and would still need the payload filter to be correct.
 RUN_STATE_CHANNEL = "dw_run_state"
 
-_NOTIFY = text(f"SELECT pg_notify('{RUN_STATE_CHANNEL}', :payload)")
+NOTIFY = text(f"SELECT pg_notify('{RUN_STATE_CHANNEL}', :payload)")
 
 
 def _announcement(run_context: RunContext, status: RunStatus) -> str:
+    return run_state_payload(
+        tenant_id=run_context.tenant_id,
+        worker_id=run_context.worker_id,
+        run_id=run_context.run_id,
+        subject_ref=run_context.subject_ref,
+        status=status,
+    )
+
+
+def run_state_payload(
+    *,
+    tenant_id: uuid.UUID,
+    worker_id: str,
+    run_id: uuid.UUID,
+    subject_ref: str | None,
+    status: RunStatus,
+) -> str:
     """What a watcher needs to decide whether this run concerns it.
 
     Deliberately not the run's input or result: a payload rides in the server's
@@ -63,10 +82,10 @@ def _announcement(run_context: RunContext, status: RunStatus) -> str:
     """
     return json.dumps(
         {
-            "tenant": str(run_context.tenant_id),
-            "worker": run_context.worker_id,
-            "run": str(run_context.run_id),
-            "subject": run_context.subject_ref,
+            "tenant": str(tenant_id),
+            "worker": worker_id,
+            "run": str(run_id),
+            "subject": subject_ref,
             "status": status.value,
         },
         ensure_ascii=False,
@@ -90,6 +109,9 @@ class RunRecord:
     toolset_version: str | None
     policy_version: str | None
     memory_policy_version: str | None
+    # The profile the worker pins for the run. None for a run started before
+    # migration 271bdb87af91, as for the versions above before 0005.
+    model_profile: str | None
     # None for a run started before migration 0006; the policy asks about
     # everything for such a run rather than guess what it was allowed.
     autonomy_level: AutonomyLevel | None
@@ -113,14 +135,26 @@ class RunRecord:
     actor_visible_owners: frozenset[uuid.UUID] | None
 
 
+@dataclass(frozen=True, slots=True)
+class WaitingRun:
+    """A run parked on an approval, and the approval it waits for."""
+
+    run_id: uuid.UUID
+    approval_request_id: uuid.UUID
+    # Who started the run, and so who raised its approval: withdrawal reads the
+    # approval as them, the one person who always sees their own request.
+    requested_by: uuid.UUID
+
+
 @dataclass(frozen=True)
 class SqlWorkerRunStore:
     session_factory: async_sessionmaker[AsyncSession]
-    # How long a `running` row may sit untouched before the next turn that
-    # collides with it presumes the process behind it is gone. Injected, never
-    # defaulted: a host that quietly ran without a reaper is a host where one
-    # hard kill locks a conversation for good. See
-    # `configs/policies/worker_runs@1.0.0.yaml` for the number and its limits.
+    # How long a `running` row may go without its runner's heartbeat (`touch`)
+    # before the process behind it is presumed gone, by the next turn that
+    # collides with it here and by the worker's reaper (`SqlAbandonedRuns`).
+    # Injected, never defaulted: a host that quietly ran without it is a host
+    # where one hard kill locks a conversation for good. The number is in
+    # `configs/policies/worker_runs@1.1.0.yaml`.
     stale_run_after_seconds: int
 
     async def _execute(self, run_context: RunContext, statement: sa.Executable) -> Any:
@@ -146,7 +180,7 @@ class SqlWorkerRunStore:
             await session.execute(_SET_TENANT, {"tenant_id": str(run_context.tenant_id)})
             await session.execute(statement)
             await session.execute(
-                _NOTIFY,
+                NOTIFY,
                 {"payload": _announcement(run_context, status)},
             )
 
@@ -178,7 +212,7 @@ class SqlWorkerRunStore:
                 release_manifest_ref=release_manifest_ref,
             )
         except IntegrityError as exc:
-            if ACTIVE_THREAD_INDEX not in str(exc.orig):
+            if constraint_of(exc) != ACTIVE_THREAD_INDEX:
                 raise
             thread_id = run_context.thread_id or run_context.run_id
             # Two unfinished runs cannot share a thread, but the two ways to get
@@ -213,11 +247,12 @@ class SqlWorkerRunStore:
     async def _reap_stale_thread(self, tenant_id: uuid.UUID, thread_id: uuid.UUID) -> bool:
         """Settle a run whose process is gone, so its thread can be used again.
 
-        Only on the claim path, and only for the one thread being claimed. A
-        background sweep would have to read across tenants, and `worker_runs` is
-        behind RLS with the tenant set per transaction - a cross-tenant reaper
-        needs `BYPASSRLS`, which is the migrator's alone. This is also the only
-        moment a stranded row does any harm.
+        On the claim path, for the one thread being claimed, so a person
+        writing again does not wait for the worker's reaper, which settles
+        every other abandoned run (`SqlAbandonedRuns`). A run that died while
+        it applied a decision (`resume_attempts`) is left to the reaper: it
+        goes back to its approval's lane there, and failing it here would
+        throw away what a person decided.
 
         Aged against the DATABASE clock, not `UtcClock`: `updated_at` is written
         with `now()` on the server, and comparing a server timestamp to a
@@ -235,6 +270,7 @@ class SqlWorkerRunStore:
             .where(
                 worker_runs.c.thread_id == thread_id,
                 worker_runs.c.status == RunStatus.RUNNING.value,
+                worker_runs.c.resume_attempts == 0,
                 # A bound INTERVAL, not an interpolated one. The number is an
                 # int from a validated policy and could not carry SQL, but a
                 # value spliced into a statement is a habit worth not having.
@@ -273,6 +309,37 @@ class SqlWorkerRunStore:
         )
         row = result.first()
         return None if row is None else row.approval_request_id
+
+    async def waiting_for_subject(
+        self,
+        tenant_id: uuid.UUID,
+        *,
+        workspace_id: uuid.UUID,
+        worker_id: str,
+        subject_ref: str,
+    ) -> list[WaitingRun]:
+        """The runs about one subject parked on an approval, oldest first.
+
+        How a page showing a record finds the decision that record waits on,
+        and how the record's owner withdraws it once the record has moved on
+        without one: neither knows a run id, both know the record. Matched on
+        the run's declared subject, as `active_since` is.
+        """
+        result = await self._execute_for_tenant(
+            tenant_id,
+            sa.select(
+                worker_runs.c.id, worker_runs.c.approval_request_id, worker_runs.c.requested_by
+            )
+            .where(
+                worker_runs.c.workspace_id == workspace_id,
+                worker_runs.c.worker_id == worker_id,
+                worker_runs.c.subject_ref == subject_ref,
+                worker_runs.c.status == RunStatus.WAITING_APPROVAL.value,
+                worker_runs.c.approval_request_id.is_not(None),
+            )
+            .order_by(worker_runs.c.created_at, worker_runs.c.id),
+        )
+        return [WaitingRun(row.id, row.approval_request_id, row.requested_by) for row in result]
 
     async def thread_belongs_to(
         self, tenant_id: uuid.UUID, workspace_id: uuid.UUID, thread_id: uuid.UUID
@@ -383,6 +450,7 @@ class SqlWorkerRunStore:
                 toolset_version=worker.toolset_version,
                 policy_version=worker.policy_version,
                 memory_policy_version=worker.memory_policy_version,
+                model_profile=worker.default_model_profile,
                 autonomy_level=run_context.autonomy_level,
                 approval_policy_version=run_context.approval_policy_version,
                 status=RunStatus.RUNNING.value,
@@ -424,9 +492,85 @@ class SqlWorkerRunStore:
             values["error"] = error
         if approval_request_id is not None:
             values["approval_request_id"] = approval_request_id
+        if status is RunStatus.WAITING_APPROVAL:
+            # A new pause: its decision has been taken up by nobody yet.
+            values |= {"resume_attempts": 0, "resume_after": None}
         await self._write_and_announce(
             run_context,
             sa.update(worker_runs).where(worker_runs.c.id == run_id).values(**values),
+            status,
+        )
+
+    async def touch(self, run_context: RunContext, run_id: uuid.UUID) -> None:
+        """The runner's heartbeat: this run's process is alive. Only a
+        running row moves, so a late beat never disturbs a settled one."""
+        await self._execute(
+            run_context,
+            sa.update(worker_runs)
+            .where(worker_runs.c.id == run_id, worker_runs.c.status == RunStatus.RUNNING.value)
+            .values(updated_at=sa.func.now()),
+        )
+
+    async def claim_resume(self, run_context: RunContext, run_id: uuid.UUID) -> int | None:
+        """Take a waiting run up for its decision: which attempt this is, or
+        None when it is not waiting any more.
+
+        One UPDATE that names the state it leaves, so of the API and the
+        worker's lane resuming one run at one moment exactly one gets a
+        number; the other's WHERE is read again on the committed row and
+        matches nothing.
+        """
+        async with self.session_factory() as session, session.begin():
+            await session.execute(_SET_TENANT, {"tenant_id": str(run_context.tenant_id)})
+            attempt: int | None = (
+                await session.execute(
+                    sa.update(worker_runs)
+                    .where(
+                        worker_runs.c.id == run_id,
+                        worker_runs.c.workspace_id == run_context.workspace_id,
+                        worker_runs.c.status == RunStatus.WAITING_APPROVAL.value,
+                    )
+                    .values(
+                        status=RunStatus.RUNNING.value,
+                        resume_attempts=worker_runs.c.resume_attempts + 1,
+                        updated_at=sa.func.now(),
+                    )
+                    .returning(worker_runs.c.resume_attempts)
+                )
+            ).scalar_one_or_none()
+            if attempt is not None:
+                await session.execute(
+                    NOTIFY, {"payload": _announcement(run_context, RunStatus.RUNNING)}
+                )
+        return attempt
+
+    async def release_resume(
+        self, run_context: RunContext, run_id: uuid.UUID, *, attempt: int
+    ) -> None:
+        """Give a claimed resume back: waiting again, not before its backoff,
+        or failed once its attempts are spent. Matched on the attempt, so it
+        never undoes an outcome recorded meanwhile or another claim."""
+        spent = attempt >= RESUME_MAX_ATTEMPTS
+        status = RunStatus.FAILED if spent else RunStatus.WAITING_APPROVAL
+        values: dict[str, Any] = {"status": status.value, "updated_at": sa.func.now()}
+        if spent:
+            values["error"] = {
+                "type": "ResumeAbandoned",
+                "message": f"quyết định đã ghi nhưng không chạy tiếp được sau {attempt} lần",
+            }
+        else:
+            values["resume_after"] = sa.func.now() + timedelta(
+                seconds=resume_retry_seconds(attempt)
+            )
+        await self._write_and_announce(
+            run_context,
+            sa.update(worker_runs)
+            .where(
+                worker_runs.c.id == run_id,
+                worker_runs.c.status == RunStatus.RUNNING.value,
+                worker_runs.c.resume_attempts == attempt,
+            )
+            .values(**values),
             status,
         )
 
@@ -460,6 +604,7 @@ class SqlWorkerRunStore:
             toolset_version=row.toolset_version,
             policy_version=row.policy_version,
             memory_policy_version=row.memory_policy_version,
+            model_profile=row.model_profile,
             autonomy_level=row.autonomy_level,
             approval_policy_version=row.approval_policy_version,
             input=dict(row.input),

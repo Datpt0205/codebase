@@ -4,44 +4,53 @@ import Link from "next/link";
 import { Card, Flex, Typography } from "antd";
 import { HomeOutlined } from "@ant-design/icons";
 import { PageHeader, RegionState } from "@dw/ui";
+import { MyWorkList } from "../components/my-work";
 import { useAuth } from "../lib/auth/auth-context";
-import { NAV_ITEMS } from "../lib/nav/registry";
-import { isNavItemVisible } from "../lib/nav/visibility";
+import { NAV } from "../lib/nav/registry";
+import { menuPages, visibleNav } from "../lib/nav/visibility";
 
 /**
  * The platform landing page.
  *
  * A bounded context owns its own home screen; this one only points at the
- * platform areas the signed-in person can actually reach, read from the same
- * nav registry the menu renders — so a page added to the registry appears
- * here too, and nothing here can offer a link the menu would hide.
+ * pages on the signed-in person's own menu, read from the menu's list
+ * (`menuPages`) — so a page added to the registry appears here too, and
+ * nothing here can offer a link the sidebar leaves off.
+ *
+ * Above them, "Việc của tôi" across every DW: what each context
+ * and the approvals wait on this person for, each row linking into its own page.
  */
 export default function HomePage() {
-  const { displayName, active, isPlatformOperator, hasScope, roles } =
-    useAuth();
+  const auth = useAuth();
+  const { displayName, active } = auth;
+  const visible = visibleNav(NAV, auth);
 
-  const destinations = NAV_ITEMS.filter(
-    (item) =>
-      item.href !== "/" &&
-      isNavItemVisible(item, { isPlatformOperator, hasScope, roles }),
+  const destinations = menuPages(visible, auth).filter(
+    (item) => item.href !== "/",
   );
+  const greeting = displayName ? `Xin chào, ${displayName}` : "Xin chào";
 
   return (
     <div className="mx-auto max-w-5xl">
       <PageHeader
         icon={<HomeOutlined />}
-        title={displayName ? `Xin chào, ${displayName}` : "Xin chào"}
+        title={greeting}
         subtitle={
           active
-            ? `Bạn đang làm việc trong ${active.workspaceName}. Mọi lượt chạy, quyết định và thao tác ở đây đều thuộc workspace này.`
-            : "Hãy chọn một workspace để bắt đầu."
+            ? `Bạn đang làm việc trong ${active.workspaceName}. Mọi lượt chạy, quyết định và thao tác ở đây đều thuộc không gian làm việc này.`
+            : "Hãy chọn một không gian làm việc để bắt đầu."
         }
       />
+      {active ? (
+        <div className="mb-4">
+          <MyWorkList />
+        </div>
+      ) : null}
       {destinations.length === 0 && (
         <RegionState
           kind="empty"
           title="Chưa có mục nào cho bạn"
-          description="Vai của bạn chưa có quyền ở khu vực nào của workspace này. Hãy nhờ quản trị viên cấp quyền."
+          description="Vai của bạn chưa có quyền ở khu vực nào của không gian làm việc này. Hãy nhờ quản trị viên cấp quyền."
         />
       )}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

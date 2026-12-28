@@ -165,7 +165,7 @@ class HttpIdempotency:
         ):
             return None
         raise ConflictError(
-            "a request with this idempotency key is still in progress",
+            "Lần bấm trước đang được xử lý. Đợi một lát rồi tải lại trang.",
             details={"idempotency_key": key, "hint": "retry in a few seconds"},
         )
 

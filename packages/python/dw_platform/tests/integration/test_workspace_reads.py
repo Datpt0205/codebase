@@ -33,7 +33,8 @@ pytestmark = pytest.mark.integration
 
 
 def _sees(context: AccessContext) -> ApprovalAudience:
-    """What `context` may see of the approvals (ADR 0004), as the API asks it."""
+    """What `context` may see of the approvals
+    (ADR 0004-approval-decider-stamped-as-required-scope), as the API asks it."""
     return ApprovalAudience.of(context, ScopeAuthorizationService())
 
 
@@ -168,11 +169,11 @@ async def test_the_audit_trail_lists_only_the_callers_workspace(
 
     async with SqlPlatformUnitOfWorkFactory(sessions)(b) as uow:
         page = await uow.audit.list_page(_PAGE, workspace_id=b.workspace_id)
-    assert [event.id for event in page.items] == [mine.id]
+    assert [entry.event.id for entry in page.items] == [mine.id]
 
     async with SqlPlatformUnitOfWorkFactory(sessions)(a) as uow:
         page = await uow.audit.list_page(_PAGE, workspace_id=a.workspace_id)
-    assert [event.id for event in page.items] == [theirs.id]
+    assert [entry.event.id for entry in page.items] == [theirs.id]
 
 
 async def test_another_workspaces_run_timeline_is_empty(
@@ -189,20 +190,20 @@ async def test_another_workspaces_run_timeline_is_empty(
     assert [event.id for event in events] == [theirs.id]
 
 
-async def test_the_audit_scope_separates_a_member_from_a_director(
+async def test_only_the_companys_administrator_holds_the_audit_scope(
     sessions: async_sessionmaker[AsyncSession],
 ) -> None:
-    """`GET /audit/events` asks for `audit.events` instead of `approvals.read`
-    so that a `member` is refused and a `director` is not. That holds only
-    while the catalogue says so; read it from the rows, not from a copy."""
+    """`GET /audit/events` asks for `audit.events` instead of `approvals.read`,
+    which every `member` holds. That
+    keeps everyone but the administrator out only while the catalogue says
+    so; read it from the rows, not from a copy: every role, and every
+    permission set, which adds scopes to a membership."""
     async with sessions() as session:
-        rows = await session.execute(
-            sa.select(tables.roles.c.key, tables.roles.c.scopes).where(
-                tables.roles.c.key.in_(["member", "director"])
-            )
-        )
-        scopes = {row.key: set(row.scopes) for row in rows}
+        roles = await session.execute(sa.select(tables.roles.c.key, tables.roles.c.scopes))
+        scopes = {row.key: set(row.scopes) for row in roles}
+        sets = await session.execute(sa.text("SELECT key, scopes FROM platform.permission_sets"))
+        added = {row.key for row in sets if "audit.events" in row.scopes}
 
     assert "approvals.read" in scopes["member"]
-    assert "audit.events" not in scopes["member"]
-    assert "audit.events" in scopes["director"]
+    assert {key for key, held in scopes.items() if "audit.events" in held} == {"org_admin"}
+    assert added == set()

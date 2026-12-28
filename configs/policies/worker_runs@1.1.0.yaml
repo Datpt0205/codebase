@@ -1,0 +1,19 @@
+schema_version: "1.0"
+policy_id: worker_runs
+policy_version: "1.1.0"
+
+# Bao lâu một run còn `running` mà không có nhịp nào thì coi như tiến trình
+# chạy nó đã chết.
+#
+# Từ bản 1.1.0 tiến trình đang chạy một run ghi `updated_at` mỗi phút
+# (`RUN_HEARTBEAT_SECONDS`), nên con số này đo thời gian IM LẶNG, không đo lượt
+# chạy dài bao lâu: một lượt gọi model cả giờ vẫn có nhịp đều. Bản 1.0.0 không
+# có nhịp nên phải để 1 giờ, lớn hơn mọi lượt thật.
+#
+# Hai nơi đọc: lượt mới trên cùng hội thoại (dọn đúng thread đó), và lane
+# `reaper` của worker (dọn mọi run khác, chốt `failed` kèm lý do; run đang áp
+# một quyết định đã ghi thì trả về `waiting_approval` để chạy tiếp).
+#
+# 15 phút, bằng cửa sổ của hàng đợi xử lý thư (`PROCESSING_STALE_AFTER`): đủ xa
+# trên vài nhịp hụt vì cơ sở dữ liệu chậm, đủ gần để hội thoại không khoá lâu.
+stale_run_after_seconds: 900

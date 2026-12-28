@@ -64,6 +64,23 @@ groups:
             {{ $value }} events are pending for the types dw-worker handles;
             dw_outbox_oldest_pending_age_seconds says how stale the oldest one is.
 
+      - alert: DwLaneStale
+        # A lane that stopped finishing clean ticks: three of its own intervals
+        # late. The 30-minute floor keeps a fast queue lane with one slow model
+        # call from paging; it is a starting point, not a measurement.
+        expr: >
+          (time() - dw_lane_last_ok_timestamp_seconds)
+            > clamp_min(3 * dw_lane_interval_seconds, 1800)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Worker lane {{ $labels.lane }} has not finished a clean tick"
+          description: >
+            {{ $labels.lane }} last finished a tick without an error
+            {{ $value | humanizeDuration }} ago. Its log in dw-worker says why
+            ("consumer {{ $labels.lane }} failed").
+
       - alert: DwReaperRepeatedlyReaping
         # See the file header: cannot fire until a context registers a
         # ReapTarget. 20/hour is provisional for the same reason the backlog

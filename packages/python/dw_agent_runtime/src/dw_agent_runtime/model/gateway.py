@@ -7,17 +7,28 @@ are selected per profile (Strategy). Usage/cost is recorded per call.
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncGenerator, Mapping
+from contextlib import aclosing
 from dataclasses import dataclass, field, replace
 from time import perf_counter
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from dw_agent_runtime.contracts import RunContext
 from dw_agent_runtime.model.budget import RunBudgetLedger, route_cost
+from dw_agent_runtime.model.decision import ValueScorerPort
+from dw_agent_runtime.model.interpretation import estimated_tokens
 from dw_agent_runtime.model.profiles import ModelProfile, ModelProfileRegistry, ModelRoute
 from dw_agent_runtime.model.prompts import PromptRegistry, RenderedPrompt
-from dw_agent_runtime.ports import ModelOutputInvalidError, ModelRequest, OutputT
+from dw_agent_runtime.model.scoring import TokenLogprob, value_confidences
+from dw_agent_runtime.model.streaming import StreamedAnswer
+from dw_agent_runtime.ports import (
+    ModelAnswerCutError,
+    ModelOutputInvalidError,
+    ModelRequest,
+    OutputT,
+)
 from dw_kernel.errors import InfrastructureError, NotFoundError
 
 _LOG = logging.getLogger("dw_agent_runtime.model")
@@ -35,6 +46,27 @@ class ModelUsage:
     # that builds usage by hand — every mock adapter and every test — keeps
     # working unchanged.
     latency_ms: float = 0.0
+    # Of ``output_tokens``, how many a thinking model spent reasoning, where
+    # the provider says (chat-completions' `completion_tokens_details`); 0
+    # where it does not, or the model did not think.
+    reasoning_tokens: int = 0
+
+
+class ModelAnswerCutOffError(ModelAnswerCutError):
+    """The provider stopped at its output cap before the answer was whole
+    (`finish_reason: length`): a thinking model can spend the whole cap
+    reasoning and answer nothing (2026-12-11, GPT-6-Luna). A
+    `ModelAnswerCutError`, so every caller that degrades on one, or that
+    refuses to wait for it as a busy server, still does; its own class so a
+    person is told why, and it carries the call's usage, because the tokens
+    were spent and the gateway charges them."""
+
+    def __init__(self, usage: ModelUsage) -> None:
+        super().__init__(
+            "model answer cut off at its output cap",
+            details={"provider": usage.provider, "model": usage.model},
+        )
+        self.usage = usage
 
 
 class ModelProviderAdapter(Protocol):
@@ -53,6 +85,50 @@ class ModelProviderAdapter(Protocol):
     ) -> tuple[dict[str, object], ModelUsage, str | None]:
         """Returns (parsed_json, usage, visible_reasoning_or_None)."""
         ...
+
+
+@runtime_checkable
+class StreamingProviderAdapter(ModelProviderAdapter, Protocol):
+    """A provider that hands its text over as it is written."""
+
+    def stream_json(
+        self,
+        prompt: RenderedPrompt,
+        json_schema: dict[str, object],
+        route: ModelRoute,
+        *,
+        max_output_tokens: int | None,
+    ) -> AsyncGenerator[str | StreamedAnswer, None]:
+        """Pieces of the raw answer, then a `StreamedAnswer` when it is whole."""
+        ...
+
+
+@runtime_checkable
+class ScoringProviderAdapter(ModelProviderAdapter, Protocol):
+    """A provider that can also return the answer's tokens with their
+    log-probabilities (`dw_agent_runtime.model.scoring`), where the route
+    says its server sends them (`ModelRoute.logprobs`)."""
+
+    async def complete_json_scored(
+        self,
+        prompt: RenderedPrompt,
+        json_schema: dict[str, object],
+        route: ModelRoute,
+        *,
+        max_output_tokens: int | None,
+    ) -> tuple[dict[str, object], ModelUsage, str | None, tuple[TokenLogprob, ...] | None]:
+        """`complete_json`, and the tokens (None: none were returned)."""
+        ...
+
+
+@runtime_checkable
+class ImageProviderAdapter(ModelProviderAdapter, Protocol):
+    """A provider that sends a prompt's images with it (`RenderedPrompt.images`).
+    Only such an adapter is handed a call carrying one: an adapter that
+    dropped them would answer a page it never saw."""
+
+    @property
+    def reads_images(self) -> bool: ...
 
 
 class UsageRecorderPort(Protocol):
@@ -97,8 +173,23 @@ class RoutingModelGateway:
     # Per-run ceiling from the profile's own `budgets`. Enforced here because
     # this is the only place every model call passes through.
     budget: RunBudgetLedger = field(default_factory=RunBudgetLedger)
+    # Scores a reading whose server gave no token probabilities
+    # (`model.decision`); None: such a reading carries no confidences.
+    value_scorer: ValueScorerPort | None = None
 
     def _route(self, request: ModelRequest, profile: ModelProfile) -> ModelRoute:
+        return profile.prompt_route(self._declared_route(request, profile), request.prompt_id)
+
+    def _declared_route(self, request: ModelRequest, profile: ModelProfile) -> ModelRoute:
+        if request.images:
+            # Images go to the route declared to read them, or nowhere: a
+            # text-only route would answer a page it was never shown.
+            if profile.vision is None:
+                raise NotFoundError(
+                    "the model profile declares no vision route",
+                    details={"profile": profile.profile_id},
+                )
+            return profile.vision
         if request.route_kind == "deep_reasoning":
             # Visible-thinking route is optional; degrade to reasoning route.
             return profile.deep_reasoning or profile.reasoning
@@ -114,6 +205,9 @@ class RoutingModelGateway:
         primary = self._route(request, profile)
         attempts = [primary, primary]
         fallback = profile.fallback
+        # No fallback for images: the fallback route is declared for text.
+        if request.images:
+            return attempts
         if fallback is not None and (fallback.provider, fallback.model) != (
             primary.provider,
             primary.model,
@@ -140,6 +234,190 @@ class RoutingModelGateway:
         *,
         run_context: RunContext,
     ) -> tuple[OutputT, str]:
+        output, reasoning, _scores = await self._generate(
+            request, output_type, run_context=run_context, scored=False
+        )
+        return output, reasoning
+
+    async def generate_structured_scored(
+        self,
+        request: ModelRequest,
+        output_type: type[OutputT],
+        *,
+        run_context: RunContext,
+    ) -> tuple[OutputT, Mapping[str, float] | None]:
+        """Implements `ScoringModelGateway`: the validated output and each of
+        its values' probability by path (`model.scoring.value_confidences`),
+        or None when the route answering gave no token probabilities (its
+        adapter cannot, its route does not ask, or its server sent none)."""
+        output, _reasoning, scores = await self._generate(
+            request, output_type, run_context=run_context, scored=True
+        )
+        return output, scores
+
+    async def _generate(
+        self,
+        request: ModelRequest,
+        output_type: type[OutputT],
+        *,
+        run_context: RunContext,
+        scored: bool,
+    ) -> tuple[OutputT, str, Mapping[str, float] | None]:
+        prompt, request, profile = self._prepared(request, run_context)
+
+        last_error: Exception | None = None
+        misread = False
+        for index, route in enumerate(self._attempts(request, profile)):
+            if misread:
+                # The same call at temperature 0 misses the same way: the
+                # retry thinks, where the profile says how.
+                route = profile.thinking_route(route)
+            adapter = self.adapters.get(route.provider)
+            if adapter is None:
+                if index == 0:
+                    raise NotFoundError(
+                        "model provider not configured",
+                        details={"provider": route.provider, "profile": request.model_profile},
+                    )
+                continue  # fallback route pointing at an unwired provider
+            _sends_images(request, adapter)
+            started = perf_counter()
+            tokens: tuple[TokenLogprob, ...] | None = None
+            try:
+                if scored and isinstance(adapter, ScoringProviderAdapter):
+                    raw, usage, reasoning, tokens = await adapter.complete_json_scored(
+                        prompt,
+                        output_type.model_json_schema(),
+                        route,
+                        max_output_tokens=request.max_output_tokens,
+                    )
+                else:
+                    raw, usage, reasoning = await adapter.complete_json(
+                        prompt,
+                        output_type.model_json_schema(),
+                        route,
+                        max_output_tokens=request.max_output_tokens,
+                    )
+            except ModelAnswerCutOffError as exc:
+                # Answered nothing usable, and still spent: charged and
+                # recorded like any call the provider served.
+                await self._charge(run_context, request, route, exc.usage, started)
+                last_error = exc
+                misread = True
+                continue
+            except ModelOutputInvalidError as exc:
+                # The server held the answer to the schema and refused it. It
+                # says nothing of what that spent, so what was read is
+                # charged at an estimate.
+                refused = ModelUsage(
+                    provider=adapter.provider_name,
+                    model=route.model,
+                    input_tokens=estimated_tokens(prompt.system + prompt.user),
+                    output_tokens=0,
+                )
+                await self._charge(run_context, request, route, refused, started)
+                last_error = exc
+                misread = True
+                continue
+            except InfrastructureError as exc:
+                last_error = exc
+                continue
+            await self._charge(run_context, request, route, usage, started)
+            try:
+                output = output_type.model_validate(raw)
+            except ValidationError as exc:
+                last_error = self._invalid(request, output_type, exc)
+                misread = True
+                continue
+            scores: Mapping[str, float] | None = value_confidences(tokens) if tokens else None
+            if scored and not scores and self.value_scorer is not None and not request.images:
+                # No token probabilities: the decision model is asked instead.
+                # Text only; it never sees a page's picture.
+                scores = await self.value_scorer.score(request.prompt_id, request.variables, raw)
+            return output, reasoning or "", scores or None
+        assert last_error is not None  # attempts list is never empty
+        raise last_error
+
+    async def stream_structured(
+        self,
+        request: ModelRequest,
+        output_type: type[OutputT],
+        *,
+        run_context: RunContext,
+    ) -> AsyncGenerator[str | OutputT, None]:
+        """The primary route's text as it arrives, then the validated output.
+
+        One attempt: a person may already be reading the words, so a retry or
+        a fallback would be a second answer on the same screen, and the caller
+        has an answer of its own to fall back on. The budget is checked before
+        the call and charged after it, a call cut short included, at an
+        estimate when the provider reports no usage (a ceiling nothing feeds
+        is no ceiling, failure-modes #5).
+        """
+        prompt, request, profile = self._prepared(request, run_context)
+        route = self._attempts(request, profile)[0]
+        adapter = self.adapters.get(route.provider)
+        if adapter is None:
+            raise NotFoundError(
+                "model provider not configured",
+                details={"provider": route.provider, "profile": request.model_profile},
+            )
+        _sends_images(request, adapter)
+        if not isinstance(adapter, StreamingProviderAdapter):
+            yield await self.generate_structured(request, output_type, run_context=run_context)
+            return
+        written: list[str] = []
+        answer: StreamedAnswer | None = None
+        cut: ModelUsage | None = None
+        started = perf_counter()
+        try:
+            async with aclosing(
+                adapter.stream_json(
+                    prompt,
+                    output_type.model_json_schema(),
+                    route,
+                    max_output_tokens=request.max_output_tokens,
+                )
+            ) as pieces:
+                async for piece in pieces:
+                    if isinstance(piece, StreamedAnswer):
+                        answer = piece
+                    else:
+                        written.append(piece)
+                        yield piece
+        except ModelAnswerCutOffError as exc:
+            # Stopped at its limit, maybe before a word of the answer (the
+            # room spent thinking): what the server says it spent, if it says.
+            cut = exc.usage if exc.usage.output_tokens else None
+            raise
+        finally:
+            if written or answer is not None or cut is not None:
+                usage = answer.usage if answer is not None else cut
+                usage = usage or ModelUsage(
+                    provider=adapter.provider_name,
+                    model=route.model,
+                    input_tokens=estimated_tokens(prompt.system + prompt.user),
+                    output_tokens=estimated_tokens("".join(written)),
+                )
+                usage = replace(usage, latency_ms=(perf_counter() - started) * 1000)
+                priced = self._priced(route, usage)
+                self._spend(run_context, priced)
+                await self._record(run_context, request, priced)
+        if answer is None:
+            raise InfrastructureError(
+                "model stream ended without an answer", details={"provider": route.provider}
+            )
+        try:
+            output = output_type.model_validate(answer.parsed)
+        except ValidationError as exc:
+            raise self._invalid(request, output_type, exc) from exc
+        yield output
+
+    def _prepared(
+        self, request: ModelRequest, run_context: RunContext
+    ) -> tuple[RenderedPrompt, ModelRequest, ModelProfile]:
+        """The prompt, the request with its profile named, and the profile,
+        with the run's budget checked: what every call starts from."""
         # The tenant comes from the run, never from the request: a caller that
         # could name the tenant whose prompt to render could read another
         # customer's wording.
@@ -159,50 +437,42 @@ class RoutingModelGateway:
         # usage recorders name the profile actually used.
         profile_id = request.model_profile or self.default_profile
         request = request.model_copy(update={"model_profile": profile_id})
+        if request.images:
+            prompt = replace(prompt, images=request.images)
         profile = self.profiles.resolve(profile_id, tenant_id=run_context.tenant_id)
         # Checked before the call, not after: the point is to not make it.
         self.budget.check(run_context.run_id, profile.budgets, task=request.task)
+        return prompt, request, profile
 
-        last_error: Exception | None = None
-        for index, route in enumerate(self._attempts(request, profile)):
-            adapter = self.adapters.get(route.provider)
-            if adapter is None:
-                if index == 0:
-                    raise NotFoundError(
-                        "model provider not configured",
-                        details={"provider": route.provider, "profile": profile_id},
-                    )
-                continue  # fallback route pointing at an unwired provider
-            started = perf_counter()
-            try:
-                raw, usage, reasoning = await adapter.complete_json(
-                    prompt,
-                    output_type.model_json_schema(),
-                    route,
-                    max_output_tokens=request.max_output_tokens,
-                )
-            except InfrastructureError as exc:
-                last_error = exc
-                continue
-            usage = replace(usage, latency_ms=(perf_counter() - started) * 1000)
-            priced = self._priced(route, usage)
-            self._spend(run_context, priced)
-            await self._record(run_context, request, priced)
-            try:
-                return output_type.model_validate(raw), reasoning or ""
-            except ValidationError as exc:
-                last_error = ModelOutputInvalidError(
-                    "model output failed schema validation",
-                    details={
-                        "prompt_id": request.prompt_id,
-                        "output_type": output_type.__name__,
-                        "errors": str(exc.error_count()),
-                    },
-                )
-                last_error.__cause__ = exc
-                continue
-        assert last_error is not None  # attempts list is never empty
-        raise last_error
+    @staticmethod
+    def _invalid(
+        request: ModelRequest, output_type: type[BaseModel], exc: ValidationError
+    ) -> ModelOutputInvalidError:
+        # Where the answer broke, by the schema's own field path and the
+        # error's kind ("lines.3.quantity: decimal_parsing"), never a value:
+        # a log that said only "3 errors" left the customer site unable to tell what
+        # the model got wrong.
+        where = [
+            f"{'.'.join(str(part) for part in e['loc'])[:80]}: {e['type']}"
+            for e in exc.errors()[:10]
+        ]
+        _LOG.warning(
+            "model output failed schema validation (%s, %s): %s",
+            request.prompt_id,
+            output_type.__name__,
+            "; ".join(where),
+        )
+        error = ModelOutputInvalidError(
+            "model output failed schema validation",
+            details={
+                "prompt_id": request.prompt_id,
+                "output_type": output_type.__name__,
+                "errors": str(exc.error_count()),
+                "where": where,
+            },
+        )
+        error.__cause__ = exc
+        return error
 
     def _priced(self, route: ModelRoute, usage: ModelUsage) -> ModelUsage:
         """The call's usage with a cost on it, priced once for every reader.
@@ -218,6 +488,20 @@ class RoutingModelGateway:
             return usage
         cost = route_cost(route, usage.input_tokens, usage.output_tokens)
         return replace(usage, cost_usd=cost) if cost else usage
+
+    async def _charge(
+        self,
+        run_context: RunContext,
+        request: ModelRequest,
+        route: ModelRoute,
+        usage: ModelUsage,
+        started: float,
+    ) -> None:
+        """A call the provider served, timed, priced, charged and recorded."""
+        usage = replace(usage, latency_ms=(perf_counter() - started) * 1000)
+        priced = self._priced(route, usage)
+        self._spend(run_context, priced)
+        await self._record(run_context, request, priced)
 
     def _spend(self, run_context: RunContext, usage: ModelUsage) -> None:
         """Charge the run for a call that has already happened."""
@@ -249,3 +533,13 @@ class RoutingModelGateway:
                 request.task,
                 exc_info=True,
             )
+
+
+def _sends_images(request: ModelRequest, adapter: ModelProviderAdapter) -> None:
+    """Refuses a call carrying images to an adapter that would not send them
+    (`ImageProviderAdapter`): its answer would be about a page it never saw."""
+    if request.images and not (isinstance(adapter, ImageProviderAdapter) and adapter.reads_images):
+        raise NotFoundError(
+            "the vision route's provider sends no image",
+            details={"provider": adapter.provider_name, "profile": request.model_profile},
+        )

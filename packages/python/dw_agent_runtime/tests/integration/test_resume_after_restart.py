@@ -38,14 +38,15 @@ pytestmark = pytest.mark.integration
 
 
 def _sees(context: AccessContext) -> ApprovalAudience:
-    """What `context` may see of the approvals (ADR 0004), as the API asks it."""
+    """What `context` may see of the approvals
+    (ADR 0004-approval-decider-stamped-as-required-scope), as the API asks it."""
     return ApprovalAudience.of(context, ScopeAuthorizationService())
 
 
-# The shipped threshold (`configs/policies/worker_runs@1.0.0.yaml`). Stated
+# The shipped threshold (`configs/policies/worker_runs@1.1.0.yaml`). Stated
 # rather than loaded: these tests never age a row, so the number only has
 # to be a number.
-STALE_AFTER_SECONDS_LOCAL = 3600
+STALE_AFTER_SECONDS_LOCAL = 900
 
 
 class _UnmeteredPlan:
@@ -138,7 +139,7 @@ async def test_pause_restart_resume_approved(urls: RuntimeUrls, worker_config: P
     # Audit trail covers the full lifecycle.
     async with stack2.uow_factory(access_context_from_run(context)) as uow:
         actions = [
-            e.action
+            e.event.action
             for e in (
                 await uow.audit.list_page(
                     PageRequest(limit=50, after=None, query=PageQuery(key="test.audit")),

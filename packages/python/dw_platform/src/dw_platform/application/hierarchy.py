@@ -107,10 +107,10 @@ class HierarchyService:
 
         if command.manager_user_id is not None:
             if command.manager_user_id == command.user_id:
-                raise DomainError("a member cannot report to themselves")
+                raise DomainError("Một người không báo cáo cho chính mình được.")
             if not await self.repo.is_member(context, command.manager_user_id):
                 raise NotFoundError(
-                    "no such manager in this workspace",
+                    "Không tìm thấy người quản lý này trong không gian làm việc.",
                     details={"manager_user_id": str(command.manager_user_id)},
                 )
             # A cycle is refused: the proposed manager must not already report up
@@ -118,7 +118,8 @@ class HierarchyService:
             subtree = await self.repo.subtree_user_ids(context, command.user_id)
             if command.manager_user_id in subtree:
                 raise DomainError(
-                    "that would create a cycle — the manager reports to this member",
+                    "Không đặt được: người quản lý này đang báo cáo, trực tiếp hoặc gián tiếp, cho"
+                    " chính thành viên này.",
                     details={"manager_user_id": str(command.manager_user_id)},
                 )
 
@@ -144,7 +145,7 @@ class HierarchyService:
         )
         if not changed:
             raise NotFoundError(
-                "no such member in this workspace",
+                "Không tìm thấy thành viên này trong không gian làm việc.",
                 details={"user_id": str(command.user_id)},
             )
 

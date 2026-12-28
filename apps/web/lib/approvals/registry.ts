@@ -1,5 +1,7 @@
+import type { ComponentType } from "react";
 import type { ApiClient } from "@dw/api-client";
 import type { Approval } from "@dw/contracts";
+import { approvalTitle } from "../../components/tool-approval";
 import { apiClient } from "../session";
 import type { ApprovalHost, ApprovalInbox } from "./types";
 
@@ -10,7 +12,7 @@ import type { ApprovalHost, ApprovalInbox } from "./types";
  *
  * PLUG-IN POINT: a context ships a manifest in its route folder and adds one
  * import plus one entry here. A context hosted by the platform API with no
- * inbox of its own needs no entry, which is why this starts empty.
+ * inbox of its own needs no entry.
  */
 const HOSTS: ApprovalHost[] = [];
 
@@ -42,6 +44,8 @@ export function inboxFor(
   const inbox = findHost(hosts, approval.approval_type)?.inbox;
   if (!inbox) return null;
   const href = inbox.href(approval);
+  // The host says this type has no inbox of its own: decided here.
+  if (href === null) return null;
   // A host that points outside the app is a configuration error. Showing the
   // platform's decision instead would open the second door this exists to
   // close, so it fails closed: no link, no decision (failure-modes #7).
@@ -54,7 +58,40 @@ export function approvalClient(approvalType: string): ApiClient {
   return clientFor(HOSTS, approvalType);
 }
 
+/** What the approval's context draws about it, if anything. */
+export function detailFor(
+  hosts: readonly ApprovalHost[],
+  approval: Approval,
+): ComponentType<{ approval: Approval }> | null {
+  return findHost(hosts, approval.approval_type)?.detail?.(approval) ?? null;
+}
+
+export function approvalDetail(
+  approval: Approval,
+): ComponentType<{ approval: Approval }> | null {
+  return detailFor(HOSTS, approval);
+}
+
 /** Where this approval is decided, when its context has its own inbox. */
 export function approvalInbox(approval: Approval): ApprovalInbox | null {
   return inboxFor(HOSTS, approval);
+}
+
+/**
+ * The approval's headline: its context's sentence for it, else the
+ * platform's title for its type. The one owner of the words a person reads
+ * as the name of what they decide, on the list, its page and the bell.
+ */
+export function headlineFor(
+  hosts: readonly ApprovalHost[],
+  approval: Approval,
+): string {
+  return (
+    findHost(hosts, approval.approval_type)?.title?.(approval) ??
+    approvalTitle(approval.approval_type)
+  );
+}
+
+export function approvalHeadline(approval: Approval): string {
+  return headlineFor(HOSTS, approval);
 }

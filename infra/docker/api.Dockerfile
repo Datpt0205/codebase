@@ -86,4 +86,7 @@ EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --retries=5 \
     CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3).status == 200 else 1)"]
 
-CMD ["uvicorn", "dw_api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# No access log: uvicorn's writes the real path and query string, which can
+# carry a customer's codes and a person's IP into every log store downstream.
+# `dw_api.middleware.timing` logs the route template, status and time instead.
+CMD ["uvicorn", "dw_api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

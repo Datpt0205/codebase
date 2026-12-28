@@ -21,10 +21,11 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import zipfile
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from io import BytesIO
 from typing import Any, Protocol
@@ -80,13 +81,10 @@ class BucketPort(Protocol):
     """Structurally `dw_knowledge.ports.ObjectStoragePort` - one instance per
     bucket this lane touches (knowledge artifacts, feedback attachments, the
     export destination). All three are plain MinIO buckets holding blobs
-    keyed by path, so one adapter shape covers all three; `dw_api`'s
-    `MinioAttachmentStorage` also exists and does the same thing under
-    different method names (`get`/`put`/`delete`, no `list` until this
-    feature added one) for its one bucket — reusing it here would make
-    `dw_worker` depend on `dw_api`, which this composition root does not do
-    for anything else. `dw_knowledge`'s adapter, pointed at each bucket in
-    turn, is the one this lane uses for all three.
+    keyed by path, so one adapter shape covers all three: `dw_knowledge`'s
+    adapter, pointed at each bucket in turn. Nothing writes the feedback
+    bucket since the feedback routes were deleted; what it
+    held before is still a tenant's data, exported and purged here.
     """
 
     async def put_object(self, key: str, data: bytes, content_type: str) -> str: ...
@@ -99,10 +97,41 @@ class BucketPort(Protocol):
 
 
 class VectorPurgePort(Protocol):
-    """Structurally `dw_knowledge.ports.VectorIndexPort.delete_by_tenant`, and
-    `dw_memory.ranking.MemoryVectorPurgePort.delete_by_tenant`."""
+    """Structurally `dw_knowledge.ports.VectorIndexPort.delete_by_tenant`,
+    `dw_memory.ranking.MemoryVectorPurgePort.delete_by_tenant` and
+    `dw_knowledge.examples.ExampleGateway.delete_by_tenant`."""
 
     async def delete_by_tenant(self, tenant_id: UUID) -> None: ...
+
+
+_EXPORT_STAMP = "%Y%m%dT%H%M%SZ"
+_EXPORT_KEY = re.compile(
+    r"(?P<tenant>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
+    r"/offboarding-(?P<stamp>\d{8}T\d{6}Z)\.zip"
+)
+
+
+def export_key_for(tenant_id: UUID, written_at: datetime) -> str:
+    """Where a tenant's export bundle is written: its tenant, then when.
+
+    The one owner of the key's shape. `export_written` reads it back for the
+    bundle's retention (`offboarding_exports` in the retention policy), so the
+    term runs from the instant the bundle was written, whichever pass wrote it:
+    a resumed request writes a second bundle under a new stamp, and that first
+    one is no less a copy of the tenant's data.
+    """
+    return f"{tenant_id}/offboarding-{written_at.astimezone(UTC).strftime(_EXPORT_STAMP)}.zip"
+
+
+def export_written(key: str) -> tuple[UUID, datetime] | None:
+    """The tenant and write time `export_key_for` put in a key, or `None` for
+    any other object in the bucket, which is kept: deleting on a guessed shape
+    cannot be undone."""
+    match = _EXPORT_KEY.fullmatch(key)
+    if match is None:
+        return None
+    written_at = datetime.strptime(match["stamp"], _EXPORT_STAMP).replace(tzinfo=UTC)
+    return UUID(match["tenant"]), written_at
 
 
 def _json_default(value: object) -> object:
@@ -138,24 +167,27 @@ class TenantOffboardingLane:
     # default: `None` is the composition root saying there is no vector store.
     memory_vectors: VectorPurgePort | None
     clock: UtcClock
+    # The examples index's collection: a vector per line a
+    # person decided, embedded from the customer's description. None where
+    # the composition root builds no examples index.
+    example_vectors: VectorPurgePort | None = None
 
     async def run(self, tenant_id: UUID) -> None:
         rows = await self.store.export_rows(tenant_id)
         # Two different key shapes, both tenant-prefixed but not the same way:
         # knowledge artifacts key as `{tenant_id}/{workspace_id}/...`
         # (dw_knowledge's KnowledgeGateway), feedback attachments as
-        # `feedback/{tenant_id}/{workspace_id}/...`
-        # (dw_platform.application.feedback_dto.attachment_key) - checked
-        # against both call sites rather than assumed, since one wrong prefix
-        # here means silently exporting and purging nothing for that bucket.
+        # `feedback/{tenant_id}/{workspace_id}/...` (the key the deleted
+        # feedback route wrote, `feedback/{tenant}/{workspace}/{feedback}/
+        # {attachment}`) - one wrong prefix here means silently exporting and
+        # purging nothing for that bucket.
         artifact_keys = await self.artifacts.list_objects(f"{tenant_id}/")
         artifact_blobs = {key: await self.artifacts.get_object(key) for key in artifact_keys}
         attachment_keys = await self.attachments.list_objects(f"feedback/{tenant_id}/")
         attachment_blobs = {key: await self.attachments.get_object(key) for key in attachment_keys}
 
         bundle = _build_bundle(rows, artifact_blobs, attachment_blobs)
-        stamp = self.clock.now().strftime("%Y%m%dT%H%M%SZ")
-        export_key = f"{tenant_id}/offboarding-{stamp}.zip"
+        export_key = export_key_for(tenant_id, self.clock.now())
         await self.exports.put_object(export_key, bundle, "application/zip")
         await self.store.mark_status(tenant_id, "exporting", export_key=export_key)
 
@@ -168,6 +200,8 @@ class TenantOffboardingLane:
         await self.vector_index.delete_by_tenant(tenant_id)
         if self.memory_vectors is not None:
             await self.memory_vectors.delete_by_tenant(tenant_id)
+        if self.example_vectors is not None:
+            await self.example_vectors.delete_by_tenant(tenant_id)
 
         await self.store.mark_status(tenant_id, "completed", export_key=export_key)
 

@@ -165,9 +165,9 @@ async def _grant(engine: AsyncEngine, user_id: uuid.UUID, *roles: str) -> None:
         context,
         user_id=user_id,
         workspace_id=ALPHA_WS,
-        role_keys=frozenset(roles),
+        plan=lambda _held: frozenset(roles),
         department="general",
-        audit=_audit(context, user_id),
+        audit=lambda _roles: _audit(context, user_id),
     )
 
 

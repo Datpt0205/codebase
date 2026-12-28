@@ -24,12 +24,15 @@ from dw_platform.application.admin_console import (
     ArchiveWorkspace,
     CreateWorkspace,
     RenameWorkspace,
+    RestoreWorkspace,
     SetPermissionSets,
     TenantSettings,
     UpdateTenantSettings,
 )
+from dw_platform.application.background_failures import BackgroundFailuresService
 from dw_platform.application.cache import membership_cache_pattern, tenant_cache_pattern
 from dw_platform.application.hierarchy import HierarchyService, SetManager
+from dw_platform.application.membership_admin import is_administrative
 from dw_platform.application.separation_of_duties import (
     ConfirmWaiver,
     RevokeWaiver,
@@ -68,6 +71,14 @@ class RoleView(BaseModel):
     key: str
     name: str
     scopes: list[str]
+    # Only a Platform Admin hands it out, or acts on the sign-in of whoever
+    # holds it: `is_administrative`, the rule the grant itself enforces, so a
+    # screen never keeps a second list of which roles are administrative.
+    administrative: bool
+    # Offered by the role picker (`platform.roles.assignable`). A
+    # role not offered is still listed, so a member already holding it reads
+    # by its name; it is the database's fact, never a list in the web app.
+    assignable: bool
 
 
 class PermissionSetView(BaseModel):
@@ -138,6 +149,17 @@ class WaiverDecisionBody(BaseModel):
     reason: str = Field(min_length=1, max_length=2000)
 
 
+class StalledEventView(BaseModel):
+    """An outbox event that spent its attempts: the kind of its error only,
+    never the text, which can carry what the failing statement held."""
+
+    id: UUID
+    event_type: str
+    occurred_at: datetime
+    attempts: int
+    error_kind: str
+
+
 def _service(container: RequireContainer) -> AdminConsoleService:
     if container.admin_console is None:
         raise InfrastructureError("database is not configured")
@@ -148,6 +170,12 @@ def _hierarchy(container: RequireContainer) -> HierarchyService:
     if container.hierarchy is None:
         raise InfrastructureError("database is not configured")
     return container.hierarchy
+
+
+def _background_failures(container: RequireContainer) -> BackgroundFailuresService:
+    if container.background_failures is None:
+        raise InfrastructureError("database is not configured")
+    return container.background_failures
 
 
 def _separation_of_duties(container: RequireContainer) -> SeparationOfDutiesService:
@@ -239,10 +267,31 @@ async def archive_workspace(
     return Response(status_code=204)
 
 
+@router.post("/workspaces/{workspace_id}/restore", status_code=204)
+async def restore_workspace(
+    workspace_id: UUID,
+    context: RequireAccessContext,
+    container: RequireContainer,
+) -> Response:
+    await _service(container).restore_workspace(
+        context, RestoreWorkspace(workspace_id=workspace_id)
+    )
+    return Response(status_code=204)
+
+
 @router.get("/roles", response_model=list[RoleView])
 async def list_roles(context: RequireAccessContext, container: RequireContainer) -> list[RoleView]:
     rows = await _service(container).list_roles(context)
-    return [RoleView(key=r.key, name=r.name, scopes=list(r.scopes)) for r in rows]
+    return [
+        RoleView(
+            key=r.key,
+            name=r.name,
+            scopes=list(r.scopes),
+            administrative=is_administrative(frozenset(r.scopes)),
+            assignable=r.assignable,
+        )
+        for r in rows
+    ]
 
 
 @router.get("/permission-sets", response_model=list[PermissionSetView])
@@ -385,6 +434,31 @@ async def confirm_separation_of_duties_waiver(
     await _separation_of_duties(container).confirm(
         context, ConfirmWaiver(rule_key=rule_key, reason=payload.reason)
     )
+    return Response(status_code=204)
+
+
+@router.get("/background-failures", response_model=list[StalledEventView])
+async def list_background_failures(
+    context: RequireAccessContext, container: RequireContainer
+) -> list[StalledEventView]:
+    rows = await _background_failures(container).stalled(context)
+    return [
+        StalledEventView(
+            id=r.id,
+            event_type=r.event_type,
+            occurred_at=r.occurred_at,
+            attempts=r.attempts,
+            error_kind=r.error_kind,
+        )
+        for r in rows
+    ]
+
+
+@router.post("/background-failures/{event_id}/retry", status_code=204)
+async def retry_background_failure(
+    event_id: UUID, context: RequireAccessContext, container: RequireContainer
+) -> Response:
+    await _background_failures(container).requeue(context, event_id)
     return Response(status_code=204)
 
 

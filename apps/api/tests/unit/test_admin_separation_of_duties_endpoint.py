@@ -130,7 +130,7 @@ class FakeRepo:
             return False
         if context.principal_id == self.proposed_by:
             raise ConflictError(
-                "a waiver is confirmed by a second person, not by who proposed it",
+                "Miễn trừ phải do người khác xác nhận, không phải người đề xuất.",
                 details={"rule_key": rule_key},
             )
         self.confirmed = True
@@ -160,7 +160,7 @@ def make_container(repo: FakeRepo, scopes: frozenset[str]) -> ApiContainer:
 
 
 def headers() -> dict[str, str]:
-    token = DevTokenVerifier(SECRET).issue("dev|admin", email="admin@fpt.com")
+    token = DevTokenVerifier(SECRET).issue("dev|admin", email="admin@example.com")
     return {
         "Authorization": f"Bearer {token}",
         "X-Tenant-Id": str(TENANT),

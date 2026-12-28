@@ -109,7 +109,7 @@ def make_container(service: FakeMemoryService, scopes: frozenset[str]) -> ApiCon
 
 
 async def _get(container: ApiContainer) -> httpx.Response:
-    token = DevTokenVerifier(SECRET).issue("dev|reviewer", email="reviewer@fpt.com")
+    token = DevTokenVerifier(SECRET).issue("dev|reviewer", email="reviewer@example.com")
     app = create_app(container)
     async with LifespanManager(app):
         transport = httpx.ASGITransport(app=app)

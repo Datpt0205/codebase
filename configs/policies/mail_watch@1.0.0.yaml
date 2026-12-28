@@ -1,0 +1,23 @@
+schema_version: "1.0"
+policy_id: mail_watch
+version: "1.0.0"
+
+# When a person's mail folder has had no new mail for too long, its flow has
+# probably stopped (Power Automate turns a flow off after 14 days of failures
+# or 90 idle days), and the people who administer the workspace's members are
+# told. Validated by
+# `dw_platform.domain.mail_watch.MailWatchPolicy`; a tenant changes it as its
+# own version of key `mail_watch`, never by editing this file.
+#
+# The PLATFORM'S DEFAULT, not a customer's number. One working day with not a
+# single mail is rare for a person whose mailbox a worker reads, so it is the
+# starting guess. Ask each customer.
+quiet_after_working_hours: 8
+
+# Only these hours count towards the quiet time: a night, a weekend or the
+# hours outside the day add nothing. Local time, in `time_zone`.
+working_hours:
+  time_zone: Asia/Ho_Chi_Minh
+  days: [mon, tue, wed, thu, fri]
+  start: "08:00"
+  end: "17:00"

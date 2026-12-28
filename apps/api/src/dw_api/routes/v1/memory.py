@@ -46,6 +46,8 @@ class MemoryItemView(BaseModel):
     classification: str
     provenance_count: int
     valid_from: datetime
+    # When a newer fact took its place; None while it is still in use.
+    valid_until: datetime | None = None
     created_by_run_id: uuid.UUID
 
 
@@ -83,6 +85,7 @@ async def list_items(
             classification=item.classification,
             provenance_count=len(item.provenance_refs),
             valid_from=item.valid_from,
+            valid_until=item.valid_until,
             created_by_run_id=item.created_by_run_id,
         )
     )

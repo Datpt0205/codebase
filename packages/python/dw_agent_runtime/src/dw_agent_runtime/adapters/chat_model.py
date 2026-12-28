@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 from uuid import UUID
 
+import httpx
 from langchain_core.callbacks import CallbackManagerForLLMRun
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage
@@ -23,6 +24,7 @@ from langchain_core.tools import BaseTool
 from langchain_openai import ChatOpenAI
 from pydantic import Field
 
+from dw_agent_runtime.adapters.openai_compatible import served_route, thinking_fields
 from dw_agent_runtime.model.profiles import ModelProfileRegistry, ModelRoute, Provider
 from dw_agent_runtime.registry import ConfigError
 
@@ -74,22 +76,83 @@ class OpenAICompatibleChatModelFactory:
                 "chat route provider is not OpenAI-compatible",
                 details={"profile_id": profile_id, "provider": route.provider},
             )
-        responses = route.provider == Provider.OPENAI_RESPONSES
-        return ChatOpenAI(
+        return _chat_openai(
+            route,
             base_url=self.base_url,
             api_key=self.api_key,
-            model=route.model,
-            temperature=route.temperature,
-            timeout=route.timeout_seconds,
-            use_responses_api=responses,
-            # The two dialects spell reasoning differently, and they cannot both
-            # be sent: `langchain_openai` folds `reasoning_effort` into
-            # `reasoning` only when `reasoning` is absent. Sending both leaves
-            # `reasoning_effort` as a top-level key on a Responses request, where
-            # it is not a parameter, and the effort never reaches `reasoning`.
-            reasoning=_reasoning_block(route) if responses else None,
-            reasoning_effort=None if responses else route.reasoning_effort,
+            responses=route.provider == Provider.OPENAI_RESPONSES,
         )
+
+
+@dataclass(frozen=True)
+class OnPremChatModelFactory:
+    """The chat route of a profile served by the deployment's own model server
+    (provider ``onprem``): the same OpenAI-compatible
+    dialect, at the server's own endpoint rather than the gateway's.
+
+    A route on any other provider is refused: a step on an on-premises profile
+    is one whose input may not leave the deployment, and a chat route that
+    pointed at the gateway would send it there."""
+
+    profiles: ModelProfileRegistry
+    # Already through the outbound guard (`model_stack.onprem_chat_models`).
+    base_url: str
+    api_key: str
+    # The server's queue (`model_stack.onprem_transport`); None: none.
+    transport: httpx.AsyncBaseTransport | None = None
+    # The name the server serves its model under, where it is not the
+    # route's (`ModelProviderConfig.onprem_model_name`); None: the route's.
+    model_name: str | None = None
+
+    def resolve(self, profile_id: str) -> BaseChatModel:
+        route = chat_route(self.profiles, profile_id)
+        if route.provider != Provider.ONPREM:
+            raise ConfigError(
+                "chat route provider is not the on-premises server",
+                details={"profile_id": profile_id, "provider": route.provider},
+            )
+        return _chat_openai(
+            served_route(route, self.model_name),
+            base_url=self.base_url,
+            api_key=self.api_key,
+            responses=False,
+            http_async_client=None
+            if self.transport is None
+            else httpx.AsyncClient(transport=self.transport, timeout=route.timeout_seconds),
+        )
+
+
+def _chat_openai(
+    route: ModelRoute,
+    *,
+    base_url: str,
+    api_key: str,
+    responses: bool,
+    http_async_client: httpx.AsyncClient | None = None,
+) -> ChatOpenAI:
+    # The chat-completions dialect's thinking keys are the structured
+    # adapter's (`thinking_fields`): a route whose server stops thinking by
+    # its chat template sends no `reasoning_effort` and the template's
+    # switch in the request body, as every other call to that server does.
+    thinking = {} if responses else thinking_fields(route)
+    effort = thinking.pop("reasoning_effort", None)
+    return ChatOpenAI(
+        http_async_client=http_async_client,
+        base_url=base_url,
+        api_key=api_key,
+        model=route.model,
+        temperature=route.temperature,
+        timeout=route.timeout_seconds,
+        use_responses_api=responses,
+        # The two dialects spell reasoning differently, and they cannot both
+        # be sent: `langchain_openai` folds `reasoning_effort` into
+        # `reasoning` only when `reasoning` is absent. Sending both leaves
+        # `reasoning_effort` as a top-level key on a Responses request, where
+        # it is not a parameter, and the effort never reaches `reasoning`.
+        reasoning=_reasoning_block(route) if responses else None,
+        reasoning_effort=None if effort is None else str(effort),
+        extra_body=thinking or None,
+    )
 
 
 def _reasoning_block(route: ModelRoute) -> dict[str, str] | None:

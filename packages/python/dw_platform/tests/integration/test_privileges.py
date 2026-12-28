@@ -49,6 +49,8 @@ async def test_the_application_can_read_the_tables_it_serves(app_engine: AsyncEn
             "platform.workspaces",
             "platform.users",
             "platform.memberships",
+            "platform.rule_versions",
+            "platform.model_step_measurements",
             "knowledge.documents",
             "memory.items",
         ):
@@ -99,7 +101,7 @@ async def test_the_application_cannot_rewrite_the_audit_log(app_engine: AsyncEng
 
 
 async def test_a_decision_cannot_be_rewritten(db_urls: DatabaseUrls) -> None:
-    """Written once, rewritten by nothing (migration ecb47f78702c): who decided
+    """Written once, rewritten by nothing: who decided
     is also on the append-only audit log, and this copy must not disagree.
     DELETE stays, for offboarding's purge."""
     migrator = create_async_engine(db_urls.migrator, poolclass=NullPool)
@@ -133,7 +135,7 @@ async def test_the_application_cannot_rewrite_the_role_catalogue(app_engine: Asy
 
     No application code writes these tables, so a write under application
     credentials could only be someone widening a role past a
-    separation-of-duty rule (migration 648e2f7c3edb).
+    separation-of-duty rule.
     """
     async with app_engine.connect() as conn:
         for table in _CATALOGUE:
@@ -205,13 +207,86 @@ async def test_a_table_added_later_is_readable_without_a_new_grant(
         await migrator.dispose()
 
 
+async def test_web_push_rows_come_in_through_one_door(db_urls: DatabaseUrls) -> None:
+    """Migration 4bcfa82060fc. `dw_app` reads and deletes
+    push subscriptions (a person turning theirs off; one the push service
+    says is gone) and writes none: `platform.save_push_subscription` is the
+    one door in."""
+    migrator = create_async_engine(db_urls.migrator, poolclass=NullPool)
+    try:
+        async with migrator.connect() as conn:
+
+            async def table(name: str, verb: str) -> bool:
+                return bool(
+                    await conn.scalar(
+                        sa.text("SELECT has_table_privilege('dw_app', :t, :verb)"),
+                        {"t": name, "verb": verb},
+                    )
+                )
+
+            async def runs(signature: str) -> bool:
+                return bool(
+                    await conn.scalar(
+                        sa.text("SELECT has_function_privilege('dw_app', :f, 'EXECUTE')"),
+                        {"f": signature},
+                    )
+                )
+
+            subs = "platform.push_subscriptions"
+            assert await table(subs, "SELECT") and await table(subs, "DELETE")
+            for verb in ("INSERT", "UPDATE", "TRUNCATE"):
+                assert not await table(subs, verb), verb
+            assert await runs("platform.save_push_subscription(text, text, text)")
+            assert await runs("platform.prune_push_subscriptions()")
+            public = await conn.scalar(
+                sa.text(
+                    "SELECT has_function_privilege('public',"
+                    " 'platform.save_push_subscription(text, text, text)', 'EXECUTE')"
+                )
+            )
+            assert not public
+    finally:
+        await migrator.dispose()
+
+
+async def test_the_chat_channels_tables_are_gone(db_urls: DatabaseUrls) -> None:
+    """Migration 6335ba7de9ba (the customer uses no Zalo): the
+    link, the inbound side and deciding in a chat left with their code, so no
+    role holds anything on them because they do not exist. Asked of the
+    catalog."""
+    migrator = create_async_engine(db_urls.migrator, poolclass=NullPool)
+    try:
+        async with migrator.connect() as conn:
+            for name in (
+                "channel_link_nonces",
+                "channel_inbound_messages",
+                "channel_preferences",
+                "channel_inbound_updates",
+                "approval_view_receipts",
+                "approval_decision_codes",
+            ):
+                assert (
+                    await conn.scalar(sa.text("SELECT to_regclass(:t)"), {"t": f"platform.{name}"})
+                    is None
+                ), name
+            assert (
+                await conn.scalar(
+                    sa.text("SELECT to_regprocedure('platform.prune_approval_decision_codes()')")
+                )
+                is None
+            )
+    finally:
+        await migrator.dispose()
+
+
 async def test_the_application_may_only_record_a_decision_on_an_approval(
     db_urls: DatabaseUrls,
 ) -> None:
-    """`platform.approval_requests` (migration 36dabf47619c): a decision writes
+    """`platform.approval_requests`: a decision writes
     `status`, `decided_at` and `version`, and nothing else may move. Above all
-    `required_scope`, the stamp of who may decide (ADR 0004). Asked of the
-    catalog, so a later blanket GRANT that restored table-wide UPDATE goes red."""
+    `required_scope`, the stamp of who may decide
+    (ADR 0004-approval-decider-stamped-as-required-scope). Asked of the catalog, so a later blanket
+    GRANT that restored table-wide UPDATE goes red."""
     migrator = create_async_engine(db_urls.migrator, poolclass=NullPool)
     try:
         async with migrator.connect() as conn:
@@ -243,7 +318,8 @@ async def test_the_application_may_only_record_a_decision_on_an_approval(
             # The offboarding lane deletes every table dw_app may DELETE.
             assert await table("DELETE")
             assert not await table("UPDATE")  # no table-wide UPDATE
-            for name in ("status", "decided_at", "version"):
+            # `nominee_id`: whose turn it is (9852f730859e).
+            for name in ("status", "decided_at", "version", "nominee_id"):
                 assert await column(name, "UPDATE"), name
             for name in (
                 "required_scope",
@@ -325,5 +401,370 @@ async def test_support_access_privileges(db_urls: DatabaseUrls) -> None:
             assert await table("dw_provisioner", "audit_events", "INSERT")
             for verb in ("UPDATE", "DELETE"):
                 assert not await table("dw_provisioner", "audit_events", verb), verb
+    finally:
+        await migrator.dispose()
+
+
+async def test_the_application_writes_the_rule_versions_of_every_context(
+    db_urls: DatabaseUrls,
+) -> None:
+    """`platform.rule_versions` (moved from `sales` by 5ef229da512b)
+    kept the grants it had: a version is proposed, decided and superseded, so
+    every verb; RLS, not a missing verb, keeps tenants apart."""
+    migrator = create_async_engine(db_urls.migrator, poolclass=NullPool)
+    try:
+        async with migrator.connect() as conn:
+            held = {
+                verb
+                for verb in ("SELECT", "INSERT", "UPDATE", "DELETE")
+                if await conn.scalar(
+                    sa.text("SELECT has_table_privilege('dw_app', 'platform.rule_versions', :v)"),
+                    {"v": verb},
+                )
+            }
+    finally:
+        await migrator.dispose()
+    assert held == {"SELECT", "INSERT", "UPDATE", "DELETE"}
+
+
+async def test_a_model_steps_measurement_is_never_rewritten_or_removed(
+    db_urls: DatabaseUrls,
+) -> None:
+    """`platform.model_step_measurements` (moved from `sales` by 315c7ae4844f)
+    kept its grants: a live measurement is a fact about the past, like the
+    audit log, so the application reads and appends only."""
+    migrator = create_async_engine(db_urls.migrator, poolclass=NullPool)
+    try:
+        async with migrator.connect() as conn:
+            held = {
+                verb
+                for verb in ("SELECT", "INSERT", "UPDATE", "DELETE")
+                if await conn.scalar(
+                    sa.text(
+                        "SELECT has_table_privilege('dw_app',"
+                        " 'platform.model_step_measurements', :v)"
+                    ),
+                    {"v": verb},
+                )
+            }
+    finally:
+        await migrator.dispose()
+    assert held == {"SELECT", "INSERT"}
+
+
+async def test_the_mail_folder_watch_state_is_kept_and_purged(db_urls: DatabaseUrls) -> None:
+    """Migration 4718b2b84865: the lane replaces a folder's
+    state as it changes and offboarding purges it, so every verb; RLS keeps
+    tenants and workspaces apart."""
+    migrator = create_async_engine(db_urls.migrator, poolclass=NullPool)
+    try:
+        async with migrator.connect() as conn:
+            held = {
+                verb
+                for verb in ("SELECT", "INSERT", "UPDATE", "DELETE")
+                if await conn.scalar(
+                    sa.text(
+                        "SELECT has_table_privilege('dw_app', 'platform.mail_folder_watch', :v)"
+                    ),
+                    {"v": verb},
+                )
+            }
+    finally:
+        await migrator.dispose()
+    assert held == {"SELECT", "INSERT", "UPDATE", "DELETE"}
+
+
+async def test_who_was_told_of_an_approval_is_append_only(db_urls: DatabaseUrls) -> None:
+    """Migration 20ebcb19a784: the lane records who it told
+    and nothing rewrites or removes it (the purge goes through the CASCADE
+    from its approval); the scopes function is `dw_app`'s and nobody else's."""
+    migrator = create_async_engine(db_urls.migrator, poolclass=NullPool)
+    try:
+        async with migrator.connect() as conn:
+            held = {
+                verb
+                for verb in ("SELECT", "INSERT", "UPDATE", "DELETE")
+                if await conn.scalar(
+                    sa.text(
+                        "SELECT has_table_privilege('dw_app', 'platform.approval_notices', :v)"
+                    ),
+                    {"v": verb},
+                )
+            }
+            runs = {
+                role: await conn.scalar(
+                    sa.text(
+                        "SELECT has_function_privilege(:r,"
+                        " 'platform.approval_followup_scopes()', 'EXECUTE')"
+                    ),
+                    {"r": role},
+                )
+                for role in ("dw_app", "dw_agent_ro")
+            }
+    finally:
+        await migrator.dispose()
+    assert held == {"SELECT", "INSERT"}
+    assert runs == {"dw_app": True, "dw_agent_ro": False}
+
+
+async def test_only_the_application_takes_up_what_a_dead_process_left(
+    db_urls: DatabaseUrls,
+) -> None:
+    """Migration 9d72a85c3703: the two functions that cross tenants are
+    `dw_app`'s and nobody else's, and a table's owner's search path is fixed."""
+    functions = (
+        "platform.decided_runs_due(double precision, integer)",
+        "platform.settle_abandoned_runs(timestamptz, integer, jsonb)",
+    )
+    migrator = create_async_engine(db_urls.migrator, poolclass=NullPool)
+    try:
+        async with migrator.connect() as conn:
+            runs = {
+                (role, function): await conn.scalar(
+                    sa.text("SELECT has_function_privilege(:r, :f, 'EXECUTE')"),
+                    {"r": role, "f": function},
+                )
+                for role in ("dw_app", "dw_agent_ro", "public")
+                for function in functions
+            }
+            fixed = {
+                function: await conn.scalar(
+                    sa.text(
+                        "SELECT prosecdef AND proconfig::text LIKE '%search_path=%'"
+                        " FROM pg_proc WHERE oid = CAST(:f AS regprocedure)"
+                    ),
+                    {"f": function},
+                )
+                for function in functions
+            }
+    finally:
+        await migrator.dispose()
+    assert {key for key, may in runs.items() if may} == {("dw_app", f) for f in functions}
+    assert all(fixed.values())
+
+
+async def test_push_choices_change_only_the_choice_and_quiet_hours_may_be_removed(
+    db_urls: DatabaseUrls,
+) -> None:
+    """Migration 52281d6a3b0d. `dw_app` reads and inserts
+    a person's choices, changes only the choice itself (never whose it is,
+    nor which kind), never deletes a kind's row (on again is `push = true`),
+    and deletes quiet hours (a person removes them)."""
+    migrator = create_async_engine(db_urls.migrator, poolclass=NullPool)
+    try:
+        async with migrator.connect() as conn:
+
+            async def table(name: str, verb: str) -> bool:
+                return bool(
+                    await conn.scalar(
+                        sa.text("SELECT has_table_privilege('dw_app', :t, :verb)"),
+                        {"t": name, "verb": verb},
+                    )
+                )
+
+            async def column(name: str, col: str, verb: str) -> bool:
+                return bool(
+                    await conn.scalar(
+                        sa.text("SELECT has_column_privilege('dw_app', :t, :col, :verb)"),
+                        {"t": name, "col": col, "verb": verb},
+                    )
+                )
+
+            keys = ("tenant_id", "workspace_id", "user_id")
+            choices = "platform.notification_preferences"
+            assert await table(choices, "SELECT") and await table(choices, "INSERT")
+            for verb in ("UPDATE", "DELETE", "TRUNCATE"):
+                assert not await table(choices, verb), verb
+            assert await column(choices, "push", "UPDATE")
+            for name in (*keys, "kind"):
+                assert not await column(choices, name, "UPDATE"), name
+
+            quiet = "platform.notification_quiet_hours"
+            for verb in ("SELECT", "INSERT", "DELETE"):
+                assert await table(quiet, verb), verb
+            for verb in ("UPDATE", "TRUNCATE"):
+                assert not await table(quiet, verb), verb
+            for name in ("starts", "ends", "time_zone"):
+                assert await column(quiet, name, "UPDATE"), name
+            for name in keys:
+                assert not await column(quiet, name, "UPDATE"), name
+    finally:
+        await migrator.dispose()
+
+
+async def test_a_mail_signature_changes_only_its_text_and_may_be_removed(
+    db_urls: DatabaseUrls,
+) -> None:
+    """Migration 5369245b35bd. `dw_app` reads, inserts and
+    deletes a person's signature (they remove it) and changes only its text,
+    never whose it is; `dw_agent_ro` reads none of it."""
+    migrator = create_async_engine(db_urls.migrator, poolclass=NullPool)
+    try:
+        async with migrator.connect() as conn:
+
+            async def table(role: str, verb: str) -> bool:
+                return bool(
+                    await conn.scalar(
+                        sa.text("SELECT has_table_privilege(:role, :t, :verb)"),
+                        {"role": role, "t": "platform.mail_signatures", "verb": verb},
+                    )
+                )
+
+            async def column(col: str) -> bool:
+                return bool(
+                    await conn.scalar(
+                        sa.text("SELECT has_column_privilege('dw_app', :t, :col, 'UPDATE')"),
+                        {"t": "platform.mail_signatures", "col": col},
+                    )
+                )
+
+            for verb in ("SELECT", "INSERT", "DELETE"):
+                assert await table("dw_app", verb), verb
+            for verb in ("UPDATE", "TRUNCATE"):
+                assert not await table("dw_app", verb), verb
+            assert await column("signature")
+            for col in ("tenant_id", "workspace_id", "user_id", "created_at"):
+                assert not await column(col), col
+            assert not await table("dw_agent_ro", "SELECT")
+    finally:
+        await migrator.dispose()
+
+
+async def test_a_grant_for_a_time_is_written_once_and_only_revoked(
+    db_urls: DatabaseUrls,
+) -> None:
+    """Migration 192ddc1e66ff. `dw_app` reads and writes a
+    grant and changes only its revocation, never whose it is, what it gives or
+    when; it never deletes one (a grant is closed, never removed), and
+    `dw_agent_ro` reads none of it."""
+    migrator = create_async_engine(db_urls.migrator, poolclass=NullPool)
+    try:
+        async with migrator.connect() as conn:
+
+            async def table(role: str, verb: str) -> bool:
+                return bool(
+                    await conn.scalar(
+                        sa.text("SELECT has_table_privilege(:role, :t, :verb)"),
+                        {"role": role, "t": "platform.membership_grants", "verb": verb},
+                    )
+                )
+
+            async def column(col: str) -> bool:
+                return bool(
+                    await conn.scalar(
+                        sa.text("SELECT has_column_privilege('dw_app', :t, :col, 'UPDATE')"),
+                        {"t": "platform.membership_grants", "col": col},
+                    )
+                )
+
+            for verb in ("SELECT", "INSERT"):
+                assert await table("dw_app", verb), verb
+            for verb in ("UPDATE", "DELETE", "TRUNCATE"):
+                assert not await table("dw_app", verb), verb
+            for col in ("revoked_at", "revoked_by"):
+                assert await column(col), col
+            for col in (
+                "tenant_id",
+                "workspace_id",
+                "user_id",
+                "permission_set_key",
+                "valid_from",
+                "valid_until",
+                "on_behalf_of",
+                "reason",
+                "granted_by",
+                "created_at",
+            ):
+                assert not await column(col), col
+            assert not await table("dw_agent_ro", "SELECT")
+    finally:
+        await migrator.dispose()
+
+
+async def test_only_the_migrator_writes_a_setup_code(db_urls: DatabaseUrls) -> None:
+    """Migration c108a4a2a63b. The provisioner (the API's claim) reads and
+    deletes the code and never inserts or changes one, so the API cannot mint
+    a code; `dw_app` and `dw_agent_ro` hold nothing on it. The claim's other
+    writes (an operator, a provisioning audit row) are the provisioner's
+    already. Asked of the catalog."""
+    migrator = create_async_engine(db_urls.migrator, poolclass=NullPool)
+    try:
+        async with migrator.connect() as conn:
+
+            async def holds(role: str, name: str, verb: str) -> bool:
+                return bool(
+                    await conn.scalar(
+                        sa.text("SELECT has_table_privilege(:r, :t, :v)"),
+                        {"r": role, "t": f"platform.{name}", "v": verb},
+                    )
+                )
+
+            for verb in ("SELECT", "DELETE"):
+                assert await holds("dw_provisioner", "setup_code", verb), verb
+            for verb in ("INSERT", "UPDATE", "TRUNCATE"):
+                assert not await holds("dw_provisioner", "setup_code", verb), verb
+            for role in ("dw_app", "dw_agent_ro"):
+                for verb in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"):
+                    assert not await holds(role, "setup_code", verb), (role, verb)
+            assert await holds("dw_provisioner", "platform_operators", "INSERT")
+            assert await holds("dw_provisioner", "provisioning_audit", "INSERT")
+    finally:
+        await migrator.dispose()
+
+
+async def test_only_the_provisioner_sets_the_served_company(db_urls: DatabaseUrls) -> None:
+    """Migration aae0e31de163. The API and the worker read which
+    company they serve (`dw_app`: SELECT only, the write verbs the default
+    privileges gave it taken back); /platform sets it (`dw_provisioner`:
+    SELECT, INSERT, UPDATE, never DELETE); `dw_agent_ro` holds nothing. Only
+    the migrator removes the row. Asked of the catalog."""
+    migrator = create_async_engine(db_urls.migrator, poolclass=NullPool)
+    try:
+        async with migrator.connect() as conn:
+
+            async def holds(role: str, verb: str) -> bool:
+                return bool(
+                    await conn.scalar(
+                        sa.text("SELECT has_table_privilege(:r, :t, :v)"),
+                        {"r": role, "t": "platform.served_workspace", "v": verb},
+                    )
+                )
+
+            verbs = ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")
+            expected = {
+                "dw_app": {"SELECT"},
+                "dw_provisioner": {"SELECT", "INSERT", "UPDATE"},
+                "dw_agent_ro": set(),
+            }
+            for role, allowed in expected.items():
+                held = {verb for verb in verbs if await holds(role, verb)}
+                assert held == allowed, role
+    finally:
+        await migrator.dispose()
+
+
+async def test_the_provisioner_removes_an_org_admin(db_urls: DatabaseUrls) -> None:
+    """/platform takes a company's org admin role away (the 2026-12-01 audit,
+    row 15): the provisioner reads and rewrites the person's memberships,
+    deletes one left with no role, and writes the provisioning audit row in
+    the same transaction. Granted by the baseline (0001_platform_grants.sql);
+    asserted here so a narrowing shows up as this test, not as a 500 on the
+    first removal. Asked of the catalog."""
+    migrator = create_async_engine(db_urls.migrator, poolclass=NullPool)
+    try:
+        async with migrator.connect() as conn:
+
+            async def holds(name: str, verb: str) -> bool:
+                return bool(
+                    await conn.scalar(
+                        sa.text("SELECT has_table_privilege('dw_provisioner', :t, :v)"),
+                        {"t": f"platform.{name}", "v": verb},
+                    )
+                )
+
+            for verb in ("SELECT", "UPDATE", "DELETE"):
+                assert await holds("memberships", verb), verb
+            assert await holds("provisioning_audit", "INSERT")
+            assert await holds("tenants", "UPDATE")  # the row lock, FOR UPDATE
     finally:
         await migrator.dispose()

@@ -129,6 +129,11 @@ of shadcn/ui; the measurements behind it are in `.claude/plans/web-ui.md`.
   and in `@dw/ui`; ESLint says the same in the app. Notices go through
   `App.useApp()`. ProComponents waits for a stable release that supports v6
   (its v6 line was still beta on 2026-09-27).
+- **One exception, Ant Design X** (`@ant-design/x`, MIT, pinned; antd's own
+  chat components, on the same theme) draws the one chat frame, `@dw/ui`'s
+  `AssistantChat`, and only that file imports it. Any further runtime library
+  is a recorded decision: `antd-only.test.ts` holds both manifests to an
+  allowlist.
 - **Tailwind is for layout only** (flex, grid, spacing). Colour, type and
   radius come from the antd theme.
 - **UI work starts from `DESIGN.md`** (who the screens are for, the
@@ -149,10 +154,17 @@ of shadcn/ui; the measurements behind it are in `.claude/plans/web-ui.md`.
   and DatePicker is accepted.
 - **Dates:** dayjs with the `vi` locale, behind `lib/dates.ts` — one
   formatter, not two.
-- **One shared shell:** `@dw/ui` owns the theme, the top-navbar layout (a
-  horizontal menu, a drawer below the `lg` breakpoint) and the domain-neutral
-  pieces a context reuses (page header, status tags, the case workspace). A
-  context imports antd primitives directly; `@dw/ui` does not re-wrap them.
+- **One shared shell:** `@dw/ui` owns the theme, the layout (a sidebar grouped
+  by the work, folding to its icons; a bar of search and notifications on top;
+  the conversation docked on the right; a drawer below the `lg` breakpoint)
+  and the domain-neutral pieces a context reuses (page header, status tags,
+  the case workspace, the platform's own icons). A context imports antd
+  primitives directly; `@dw/ui` does not re-wrap them.
+- **One chat panel:** "Hỏi DW" on the bar of every page opens `@dw/ui`'s
+  `AssistantDock`. A context plugs in at the registries, one import and one
+  entry each: `lib/nav`, `lib/assistants`, `lib/approvals`, `lib/my-work`,
+  `lib/support`, `lib/notification-kinds`. The shell's tests plug two invented
+  contexts in (`lib/testing/sample-nav.ts`), because this repository ships none.
 
 ## Layer rules
 
@@ -280,6 +292,16 @@ kind of change nobody makes and everybody works around.
   The DEFAULT partition is a safety net, not the plan: rows that land there
   block that month's partition from ever being created, which the function
   recovers from by relocating them.
+
+## Files and malware
+
+A file a sender chose is scanned before anything reads it
+(`dw_platform.application.malware`). The worker builds one scanner (ClamAV, the
+`clamav` service) and hands it over; each context puts it at the one door its
+readers go through, and an unavailable scanner holds the file, never passes it
+as clean. `DW_MALWARE_SCAN` is `clamd` by default; `off` is a deployment's
+stated choice, `skip` is for a developer's machine and a deployed profile
+refuses it. Owed: the knowledge upload lane does not scan yet.
 
 ## Environments
 

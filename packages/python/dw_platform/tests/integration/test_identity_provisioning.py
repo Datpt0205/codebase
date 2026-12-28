@@ -57,7 +57,11 @@ async def migrator_engine(db_urls: DatabaseUrls) -> AsyncIterator[AsyncEngine]:
 
 
 async def _grant_membership_in_new_tenant(
-    migrator: AsyncEngine, user_id: uuid.UUID, *, slug: str
+    migrator: AsyncEngine,
+    user_id: uuid.UUID,
+    *,
+    slug: str,
+    permission_set_keys: tuple[str, ...] = (),
 ) -> uuid.UUID:
     """As the migrator (BYPASSRLS), stand up a fresh tenant/workspace and put
     the user in it — the shape an Org Admin's grant produces. Returns the new
@@ -79,6 +83,7 @@ async def _grant_membership_in_new_tenant(
                 workspace_id=workspace_id,
                 user_id=user_id,
                 role_keys=["member"],
+                permission_set_keys=list(permission_set_keys),
             )
         )
     return tenant_id
@@ -107,7 +112,7 @@ async def test_a_new_identity_gets_no_membership_by_default(app_engine: AsyncEng
 async def test_email_links_a_keycloak_login_to_the_imported_user(
     app_engine: AsyncEngine, migrator_engine: AsyncEngine
 ) -> None:
-    """The SugarCRM importer creates people as ``sugar:<name>`` and their records
+    """The CRM importer creates people as ``crm:<name>`` and their records
     hang off that user id. When they later sign in through Keycloak — a different
     subject, the same email — they must land on their own account, not a fresh
     empty one (and not crash on the unique email)."""
@@ -116,22 +121,22 @@ async def test_email_links_a_keycloak_login_to_the_imported_user(
     # The importer's user: its own subject/issuer, a real email.
     imported = await bootstrap.bootstrap(
         _Identity(
-            subject="sugar:tuanbta@fpt.com",
-            email="tuanbta@fpt.com",
-            issuer="sugarcrm",
-            name="Tuan Bui Trieu Anh",
+            subject="crm:minh.le@example.com",
+            email="minh.le@example.com",
+            issuer="crm",
+            name="Minh Le",
         )
     )
     # Their workspace + records would reference this user id.
-    await _grant_membership_in_new_tenant(migrator_engine, imported.principal_id, slug="fis")
+    await _grant_membership_in_new_tenant(migrator_engine, imported.principal_id, slug="acme")
 
-    # Tuan signs in through Keycloak: same email, Keycloak's own subject/issuer.
-    login = await bootstrap.bootstrap(_Identity(subject="kc-sub-abc", email="TuanBTA@fpt.com"))
+    # Minh signs in through Keycloak: same email, Keycloak's own subject/issuer.
+    login = await bootstrap.bootstrap(_Identity(subject="kc-sub-abc", email="minh.le@example.com"))
 
     # Same person: resolves to the imported user, with their workspace and name.
     assert login.principal_id == imported.principal_id
-    assert login.display_name == "Tuan Bui Trieu Anh"
-    assert {m.tenant_slug for m in login.memberships} == {"fis"}
+    assert login.display_name == "Minh Le"
+    assert {m.tenant_slug for m in login.memberships} == {"acme"}
 
     # The Keycloak identity is now linked, so a later login resolves directly.
     async with async_sessionmaker(app_engine, expire_on_commit=False)() as session:
@@ -146,7 +151,7 @@ async def test_email_links_a_keycloak_login_to_the_imported_user(
             .scalars()
             .all()
         )
-    assert "sugarcrm" in issuers
+    assert "crm" in issuers
     assert "https://issuer.test/realms/dw" in issuers
 
 
@@ -181,3 +186,53 @@ async def test_bootstrap_sees_a_membership_in_a_non_default_tenant(
     second = await bootstrap.bootstrap(identity)
     assert [m.tenant_id for m in second.memberships] == [other_tenant]
     assert second.memberships[0].workspace_name == "Sales"
+
+
+async def test_bootstrap_scopes_include_the_permission_sets_and_name_the_roles(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine
+) -> None:
+    """The session is told what the access context will allow: a permission
+    set's scopes count, not only the role's. Without them a screen disables an
+    action the API would accept (approval authority without being a manager is
+    the case permission sets exist for). Each role comes with the name the
+    role catalogue gives it, so a screen never keeps its own copy."""
+    bootstrap = _bootstrap(app_engine, auto_provision=False)
+    identity = _Identity(subject=f"sub-{uuid.uuid4()}", email="boost@example.com")
+    first = await bootstrap.bootstrap(identity)
+    await _grant_membership_in_new_tenant(
+        migrator_engine,
+        first.principal_id,
+        slug=f"gamma-{uuid.uuid4().hex[:8]}",
+        permission_set_keys=("approver_boost",),
+    )
+
+    (membership,) = (await bootstrap.bootstrap(identity)).memberships
+
+    assert membership.roles == ("member",)
+    assert "approvals.decide" in membership.scopes  # from approver_boost
+    assert "knowledge.read" in membership.scopes  # from the member role
+    async with migrator_engine.connect() as conn:
+        catalogue_name = (
+            await conn.execute(sa.select(tables.roles.c.name).where(tables.roles.c.key == "member"))
+        ).scalar_one()
+    assert membership.role_names == {"member": catalogue_name}
+
+
+async def test_bootstrap_scopes_without_a_permission_set_stay_the_roles_only(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine
+) -> None:
+    """The refusal side: a member holding no permission set is not told it may
+    decide approvals. Were the union taken over every set, or a missing set
+    read as "all of them", the screen would offer what the API refuses."""
+    bootstrap = _bootstrap(app_engine, auto_provision=False)
+    identity = _Identity(subject=f"sub-{uuid.uuid4()}", email="plain@example.com")
+    first = await bootstrap.bootstrap(identity)
+    await _grant_membership_in_new_tenant(
+        migrator_engine, first.principal_id, slug=f"delta-{uuid.uuid4().hex[:8]}"
+    )
+
+    (membership,) = (await bootstrap.bootstrap(identity)).memberships
+
+    assert membership.roles == ("member",)
+    assert "approvals.decide" not in membership.scopes
+    assert "knowledge.read" in membership.scopes

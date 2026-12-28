@@ -54,7 +54,7 @@ def urls() -> RuntimeUrls:
 async def gateway(urls: RuntimeUrls) -> AsyncIterator[KnowledgeGateway]:
     engine = create_async_engine(urls.app, poolclass=NullPool)
     session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    qdrant = AsyncQdrantClient(url=urls.qdrant_url)
+    qdrant = AsyncQdrantClient(url=urls.qdrant_url, timeout=60)
     collection = f"dw_knowledge_test_{uuid.uuid4().hex[:8]}"
     minio_client = Minio(
         urls.minio_endpoint,
@@ -72,9 +72,18 @@ async def gateway(urls: RuntimeUrls) -> AsyncIterator[KnowledgeGateway]:
     )
     await built.ensure_ready()
     yield built
-    await qdrant.delete_collection(collection)
+    await drop_served(qdrant, collection)
     await qdrant.close()
     await engine.dispose()
+
+
+async def drop_served(client: AsyncQdrantClient, name: str) -> None:
+    """Delete what `name` serves: it is an alias, and deleting a
+    collection by its alias's name deletes nothing (measured, 1.20.1)."""
+    for alias in (await client.get_aliases()).aliases:
+        if alias.alias_name == name:
+            await client.delete_collection(alias.collection_name)
+    await client.delete_collection(name)
 
 
 @pytest.fixture

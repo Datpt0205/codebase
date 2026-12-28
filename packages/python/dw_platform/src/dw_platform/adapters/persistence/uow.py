@@ -16,7 +16,6 @@ from dw_kernel.errors import TenantContextMissingError
 from dw_platform.adapters.persistence.repositories import (
     SqlApprovalRepository,
     SqlAuditRepository,
-    SqlFeedbackRepository,
     SqlOutboxRepository,
 )
 from dw_platform.adapters.persistence.tenant_session import TenantScope, bind_tenant
@@ -24,7 +23,6 @@ from dw_platform.application.access_context import AccessContext
 from dw_platform.application.ports import (
     ApprovalRepositoryPort,
     AuditRepositoryPort,
-    FeedbackRepositoryPort,
     OutboxRepositoryPort,
 )
 
@@ -34,7 +32,6 @@ class SqlPlatformUnitOfWork:
 
     approvals: ApprovalRepositoryPort
     audit: AuditRepositoryPort
-    feedback: FeedbackRepositoryPort
     outbox: OutboxRepositoryPort
 
     def __init__(
@@ -59,7 +56,6 @@ class SqlPlatformUnitOfWork:
         self._session = session
         self.approvals = SqlApprovalRepository(session)
         self.audit = SqlAuditRepository(session)
-        self.feedback = SqlFeedbackRepository(session)
         self.outbox = SqlOutboxRepository(session)
         return self
 

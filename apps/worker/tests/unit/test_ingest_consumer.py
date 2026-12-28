@@ -17,11 +17,14 @@ from datetime import UTC, datetime
 import pytest
 
 from dw_kernel.errors import InfrastructureError
+from dw_knowledge.adapters.composite_parser import CompositeParser
 from dw_knowledge.attachments import ATTACHMENT_DOMAIN, attachment_scope_of
 from dw_knowledge.gateway import IngestDocumentCommand, IngestedDocument
 from dw_knowledge.ingest_jobs import IngestJob
 from dw_knowledge.ports import ParsedDocument
 from dw_platform.application.access_context import AccessContext
+from dw_platform.application.malware import SCAN_UNAVAILABLE, ScanVerdict
+from dw_platform.testing.scanners import ScriptedScanner
 from dw_worker.composition import IngestComponents
 from dw_worker.consumers.ingest import build_ingest_consumer
 
@@ -79,6 +82,7 @@ class _FakeJobStore:
     done: list[uuid.UUID] = field(default_factory=list)
     warnings: list[tuple[str, ...]] = field(default_factory=list)
     failed: list[str] = field(default_factory=list)
+    final: list[bool] = field(default_factory=list)
     renewals: list[uuid.UUID] = field(default_factory=list)
     still_ours: bool = True
 
@@ -97,8 +101,9 @@ class _FakeJobStore:
         self.done.append(job.id)
         self.warnings.append(warnings)
 
-    async def mark_failed(self, job: IngestJob, *, error: str) -> None:
+    async def mark_failed(self, job: IngestJob, *, error: str, final: bool = False) -> None:
         self.failed.append(error)
+        self.final.append(final)
 
     async def renew_lease(self, job: IngestJob, *, lease_seconds: int) -> bool:
         self.renewals.append(job.id)
@@ -149,6 +154,7 @@ def _drain(
     job: IngestJob | None,
     *,
     parser: _FakeParser | None = None,
+    verdict: ScanVerdict | None = None,
 ) -> tuple[_FakeJobStore, IngestComponents]:
     store = _FakeJobStore(job=job)
     components = IngestComponents(
@@ -157,6 +163,7 @@ def _drain(
         job_store=store,  # type: ignore[arg-type]
         parser=parser or _FakeParser(),  # type: ignore[arg-type]
         object_storage=_FakeStorage(),  # type: ignore[arg-type]
+        scanner=ScriptedScanner({b"%PDF-1.7": verdict or ScanVerdict.clean()}),
     )
     return store, components
 
@@ -216,6 +223,35 @@ async def test_a_corrupt_file_fails_loudly_and_keeps_its_reason() -> None:
     assert store.done == []
     assert len(store.failed) == 1
     assert "tệp PDF hỏng" in store.failed[0]
+
+
+@dataclass
+class _NeverParses(_FakeParser):
+    async def parse(self, data: bytes, content_type: str, filename: str) -> ParsedDocument:
+        raise AssertionError("a file is opened only once the scanner passed it")
+
+
+async def test_a_file_the_scanner_blocks_is_never_opened_and_not_tried_again() -> None:
+    store, components = _drain(
+        _job(), parser=_NeverParses(), verdict=ScanVerdict.infected("Eicar-Test")
+    )
+    await _run(components)
+    assert (store.done, store.final) == ([], [True])
+    assert store.failed == ["Tệp bị trình quét mã độc chặn, DW không mở."]
+
+
+async def test_a_scanner_that_cannot_answer_leaves_the_file_for_another_try() -> None:
+    store, components = _drain(
+        _job(), parser=_NeverParses(), verdict=ScanVerdict.unavailable("down")
+    )
+    await _run(components)
+    assert (store.done, store.failed, store.final) == ([], [SCAN_UNAVAILABLE], [False])
+
+
+async def test_a_kind_nothing_here_reads_is_given_up_at_once_in_plain_words() -> None:
+    store, components = _drain(_job(), parser=CompositeParser(parsers=[]))  # type: ignore[arg-type]
+    await _run(components)
+    assert (store.failed, store.final) == (["DW chưa đọc được loại tệp này."], [True])
 
 
 async def test_a_hard_to_hear_recording_is_indexed_like_any_other() -> None:

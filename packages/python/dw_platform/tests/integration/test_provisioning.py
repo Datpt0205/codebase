@@ -1,7 +1,7 @@
 """Integration: platform provisioning as dw_provisioner (ADR-002).
 
 Two properties matter here. The happy path: an operator creates a tenant and it
-shows up with its plan. And the security invariant of ADR-001 §3 / ADR-002 D4:
+shows up with its plan. And the security invariant of ADR-001 section 3 / ADR-002 D4:
 the provisioning role can write the platform tables but **cannot read any
 business schema** — proven by a SELECT on sales_crm.accounts being refused.
 
@@ -32,10 +32,16 @@ from sqlalchemy.pool import NullPool
 
 from dw_kernel.errors import ConflictError, DomainError, NotFoundError
 from dw_kernel.ports import SystemClock, Uuid4Generator
+from dw_platform.adapters.persistence import tables
 from dw_platform.adapters.persistence.identity_provisioning import SqlIdentityBootstrap
 from dw_platform.adapters.persistence.membership_lookup import SqlMembershipLookup
 from dw_platform.adapters.persistence.provisioning_repo import SqlProvisioningRepository
-from dw_platform.application.provisioning import ProvisioningContext, ProvisioningService
+from dw_platform.application.identity import service_subject
+from dw_platform.application.provisioning import (
+    ProvisioningContext,
+    ProvisioningService,
+    ServiceAccount,
+)
 from dw_platform.testing.seed_env import seed_test_env
 
 pytestmark = pytest.mark.integration
@@ -53,9 +59,24 @@ _PLATFORM_GRANTS = (
     # Migration 5d9d89ffc716.
     "GRANT SELECT, INSERT, UPDATE ON platform.tenant_offboarding_requests TO dw_provisioner",
     "GRANT SELECT ON platform.roles TO dw_provisioner",
-    "GRANT SELECT ON platform.users TO dw_provisioner",
+    # INSERT as the baseline (0001_platform_grants.sql) grants it: a new
+    # tenant's service accounts are users the provisioner creates.
+    "GRANT SELECT, INSERT ON platform.users TO dw_provisioner",
     "GRANT SELECT ON platform.plans TO dw_provisioner",
+    # Migration aae0e31de163: the company served.
+    "GRANT SELECT, INSERT, UPDATE ON platform.served_workspace TO dw_provisioner",
 )
+
+
+BIND_A_SEED_TENANT = """
+    INSERT INTO platform.served_workspace (id, tenant_id, workspace_id)
+    SELECT 1, w.tenant_id, w.id
+    FROM platform.workspaces w JOIN platform.tenants t ON t.id = w.tenant_id
+    WHERE t.slug = 'tenant-beta'
+    ORDER BY w.created_at
+    LIMIT 1
+    ON CONFLICT (id) DO NOTHING
+"""
 
 
 def _admin_dw_url(db_urls: DatabaseUrls) -> str:
@@ -92,6 +113,10 @@ async def provisioner_engine(db_urls: DatabaseUrls) -> AsyncIterator[AsyncEngine
             )
             for grant in _PLATFORM_GRANTS:
                 await conn.execute(sa.text(grant))
+            # A company is served before any test here creates one, so a
+            # tenant a test creates, and offboards, is never served by being
+            # the first, whatever order the tests run in.
+            await conn.execute(sa.text(BIND_A_SEED_TENANT))
     finally:
         await admin.dispose()
 
@@ -115,7 +140,7 @@ async def test_operator_creates_a_tenant_and_it_lists(provisioner_engine: AsyncE
     # per test, and test_identity_provisioning.py creates a tenant of its own
     # earlier in the same session — a shared literal slug makes this test pass
     # alone and fail in the suite, which is the least useful way for it to fail.
-    slug = f"fis-{uuid.uuid4().hex[:8]}"
+    slug = f"acme-{uuid.uuid4().hex[:8]}"
     created = await service.create_tenant(_ctx(), slug=slug, name="FPT IS", plan_id="professional")
 
     tenants = await service.list_tenants(_ctx())
@@ -123,6 +148,52 @@ async def test_operator_creates_a_tenant_and_it_lists(provisioner_engine: AsyncE
     assert match and match[0].slug == slug
     assert match[0].plan_id == "professional"
     assert match[0].workspace_count == 1  # the default 'main' workspace
+
+
+async def test_a_new_tenant_has_its_service_accounts_and_no_sign_in_finds_them(
+    provisioner_engine: AsyncEngine, db_urls: DatabaseUrls
+) -> None:
+    """A context's worker gets its account with the tenant, in the main
+    workspace, holding exactly its roles; the lane's door resolves it and
+    sign-in never does."""
+    account = ServiceAccount(worker_id="probe-worker", display_name="Probe", role_keys=("member",))
+    repo = SqlProvisioningRepository(async_sessionmaker(provisioner_engine, expire_on_commit=False))
+    service = ProvisioningService(
+        repo=repo, clock=SystemClock(), ids=Uuid4Generator(), service_accounts=[account]
+    )
+    slug = f"svc-{uuid.uuid4().hex[:8]}"
+
+    created = await service.create_tenant(_ctx(), slug=slug, name="Svc Co", plan_id="basic")
+
+    subject = service_subject("probe-worker", created.tenant_id)
+    async with provisioner_engine.connect() as conn:
+        (row,) = (
+            await conn.execute(
+                sa.select(
+                    tables.users.c.email,
+                    tables.users.c.display_name,
+                    tables.memberships.c.workspace_id,
+                    tables.memberships.c.role_keys,
+                    tables.memberships.c.permission_set_keys,
+                )
+                .join(tables.memberships, tables.memberships.c.user_id == tables.users.c.id)
+                .where(tables.users.c.subject == subject)
+            )
+        ).all()
+    assert (row.email, row.display_name) == (None, "Probe")
+    assert (row.workspace_id, row.role_keys, row.permission_set_keys) == (
+        created.workspace_id,
+        ["member"],
+        [],
+    )
+    app_engine = create_async_engine(db_urls.app, poolclass=NullPool)
+    try:
+        lookup = SqlMembershipLookup(async_sessionmaker(app_engine, expire_on_commit=False))
+        where = (created.tenant_id, created.workspace_id)
+        assert await lookup.find_service_access(subject, *where, frozenset({"x"})) is not None
+        assert await lookup.find_access(subject, "the staging server", *where) is None
+    finally:
+        await app_engine.dispose()
 
 
 async def test_operator_renames_a_tenant(provisioner_engine: AsyncEngine) -> None:
@@ -160,7 +231,7 @@ async def test_assign_org_admin_after_sign_in(
 
         class _Id:
             subject = f"sub-{uuid.uuid4()}"
-            email = "newlead@fpt.com"
+            email = "newlead@example.com"
             issuer = "https://issuer.test/realms/dw"
             name = "New Lead"
             auth_methods: frozenset[str] = frozenset()
@@ -171,9 +242,66 @@ async def test_assign_org_admin_after_sign_in(
         await app_engine.dispose()
 
     ref = await service.assign_org_admin(
-        _ctx(), tenant_id=created.tenant_id, email="newlead@fpt.com"
+        _ctx(), tenant_id=created.tenant_id, email="newlead@example.com"
     )
-    assert ref.email == "newlead@fpt.com"
+    assert ref.email == "newlead@example.com"
+
+
+async def test_a_leaving_company_keeps_its_status_when_locked_or_unlocked(
+    provisioner_engine: AsyncEngine,
+) -> None:
+    service = _service(provisioner_engine)
+    slug = f"lv-{uuid.uuid4().hex[:8]}"
+    created = await service.create_tenant(_ctx(), slug=slug, name="LV", plan_id="basic")
+    await service.initiate_offboarding(_ctx(), tenant_id=created.tenant_id)
+    for status in ("locked", "active"):
+        with pytest.raises(ConflictError):
+            await service.set_tenant_status(_ctx(), tenant_id=created.tenant_id, status=status)
+    tenants = {t.id: t.status for t in await service.list_tenants(_ctx())}
+    assert tenants[created.tenant_id] == "offboarding"
+
+
+async def test_support_is_turned_on_for_one_company_and_its_other_features_stay(
+    provisioner_engine: AsyncEngine,
+) -> None:
+    service = _service(provisioner_engine)
+    made = [
+        await service.create_tenant(
+            _ctx(), slug=f"sp-{uuid.uuid4().hex[:8]}", name=name, plan_id="basic"
+        )
+        for name in ("SP", "Beside it")
+    ]
+    company, other = (m.tenant_id for m in made)
+    async with provisioner_engine.begin() as conn:
+        await conn.execute(
+            sa.text(
+                "UPDATE platform.entitlements SET feature_overrides = '[\"pilot\"]'"
+                " WHERE tenant_id = :t"
+            ),
+            {"t": company},
+        )
+
+    async def held() -> tuple[list[str], bool, bool]:
+        async with provisioner_engine.connect() as conn:
+            features = await conn.scalar(
+                sa.text("SELECT feature_overrides FROM platform.entitlements WHERE tenant_id = :t"),
+                {"t": company},
+            )
+        listed = {t.id: t.support_access for t in await service.list_tenants(_ctx())}
+        return features, listed[company], listed[other]
+
+    assert await held() == (["pilot"], False, False)
+    # Twice is once: the feature is listed one time.
+    for _ in range(2):
+        await service.set_support_access(_ctx(), tenant_id=company, enabled=True)
+    assert await held() == (["pilot", "support_access"], True, False)
+    await service.set_support_access(_ctx(), tenant_id=company, enabled=False)
+    assert await held() == (["pilot"], False, False)
+    with pytest.raises(NotFoundError):
+        await service.set_support_access(_ctx(), tenant_id=uuid.uuid4(), enabled=True)
+    await service.initiate_offboarding(_ctx(), tenant_id=other)
+    with pytest.raises(ConflictError):
+        await service.set_support_access(_ctx(), tenant_id=other, enabled=True)
 
 
 async def test_locking_a_tenant_denies_its_members(
@@ -323,8 +451,139 @@ async def test_finalize_after_the_worker_reports_completed_offboards_the_tenant(
 
 
 async def test_provisioner_cannot_read_business_data(provisioner_engine: AsyncEngine) -> None:
-    """ADR-001 §3 / ADR-002 D4: no grant on any business schema, so the read is
+    """ADR-001 section 3 / ADR-002 D4: no grant on any business schema, so the read is
     refused at the database — even though the role has BYPASSRLS."""
     async with provisioner_engine.connect() as conn:
         with pytest.raises(ProgrammingError):
             await conn.execute(sa.text("SELECT count(*) FROM sales_crm.accounts"))
+
+
+# ---- a company's org admin removed by an operator (2026-12-01 audit row 15)
+
+
+async def _signed_in(admin: AsyncEngine, email: str) -> uuid.UUID:
+    user = uuid.uuid4()
+    async with admin.begin() as conn:
+        await conn.execute(
+            sa.text(
+                "INSERT INTO platform.users (id, subject, email, display_name)"
+                " VALUES (:id, :s, :e, :e)"
+            ),
+            {"id": user, "s": f"sub-{user}", "e": email},
+        )
+    return user
+
+
+async def _roles_of(admin: AsyncEngine, tenant: uuid.UUID, user: uuid.UUID) -> list[list[str]]:
+    async with admin.connect() as conn:
+        rows = await conn.execute(
+            sa.text(
+                "SELECT role_keys FROM platform.memberships"
+                " WHERE tenant_id = :t AND user_id = :u ORDER BY workspace_id"
+            ),
+            {"t": tenant, "u": user},
+        )
+        return [sorted(r.role_keys) for r in rows]
+
+
+async def _removals(admin: AsyncEngine, user: uuid.UUID) -> int:
+    async with admin.connect() as conn:
+        return int(
+            await conn.scalar(
+                sa.text(
+                    "SELECT count(*) FROM platform.provisioning_audit"
+                    " WHERE action = 'platform.org_admin.remove' AND target_id = :u"
+                ),
+                {"u": str(user)},
+            )
+            or 0
+        )
+
+
+async def test_an_operator_removes_an_org_admin_but_never_the_last(
+    provisioner_engine: AsyncEngine, db_urls: DatabaseUrls
+) -> None:
+    service = _service(provisioner_engine)
+    tag = uuid.uuid4().hex[:8]
+    created = await service.create_tenant(_ctx(), slug=f"oa-{tag}", name="OA", plan_id="basic")
+    other = await service.create_tenant(_ctx(), slug=f"ob-{tag}", name="OB", plan_id="basic")
+    admin = create_async_engine(_admin_dw_url(db_urls), poolclass=NullPool)
+    try:
+        a = await _signed_in(admin, f"a-{tag}@x.vn")
+        b = await _signed_in(admin, f"b-{tag}@x.vn")
+        for email in (f"a-{tag}@x.vn", f"b-{tag}@x.vn"):
+            await service.assign_org_admin(_ctx(), tenant_id=created.tenant_id, email=email)
+        # A also works in Purchasing: that role stays when the admin role goes.
+        async with admin.begin() as conn:
+            await conn.execute(
+                sa.text(
+                    "UPDATE platform.memberships"
+                    " SET role_keys = role_keys || '[\"purchasing_buyer\"]'"
+                    " WHERE tenant_id = :t AND user_id = :u"
+                ),
+                {"t": created.tenant_id, "u": a},
+            )
+
+        listed = await service.list_org_admins(_ctx(), tenant_id=created.tenant_id)
+        assert {u.user_id for u in listed} == {a, b}
+
+        # Another company's id, or someone not this company's admin: not found.
+        with pytest.raises(NotFoundError):
+            await service.remove_org_admin(_ctx(), tenant_id=other.tenant_id, user_id=a)
+        with pytest.raises(NotFoundError):
+            await service.remove_org_admin(
+                _ctx(), tenant_id=created.tenant_id, user_id=uuid.uuid4()
+            )
+
+        operator = _ctx()
+        await service.remove_org_admin(operator, tenant_id=created.tenant_id, user_id=a)
+        assert await _roles_of(admin, created.tenant_id, a) == [["purchasing_buyer"]]
+        assert await _removals(admin, a) == 1
+
+        # B is now the last org admin of an active company.
+        with pytest.raises(ConflictError):
+            await service.remove_org_admin(operator, tenant_id=created.tenant_id, user_id=b)
+        assert await _roles_of(admin, created.tenant_id, b) == [["org_admin"]]
+        assert await _removals(admin, b) == 0
+
+        # Locked, the company may be left without one; B held nothing else, so
+        # the membership goes, as the members screen removes a roleless one.
+        await service.set_tenant_status(_ctx(), tenant_id=created.tenant_id, status="locked")
+        await service.remove_org_admin(operator, tenant_id=created.tenant_id, user_id=b)
+        assert await _roles_of(admin, created.tenant_id, b) == []
+        assert await _removals(admin, b) == 1
+    finally:
+        await admin.dispose()
+
+
+async def test_an_org_admin_removal_without_its_audit_row_changes_nothing(
+    provisioner_engine: AsyncEngine, db_urls: DatabaseUrls
+) -> None:
+    """The audit row is written in the removal's own transaction: when it
+    cannot be written, the role stays."""
+    service = _service(provisioner_engine)
+    tag = uuid.uuid4().hex[:8]
+    created = await service.create_tenant(_ctx(), slug=f"oc-{tag}", name="OC", plan_id="basic")
+    admin = create_async_engine(
+        _admin_dw_url(db_urls), poolclass=NullPool, isolation_level="AUTOCOMMIT"
+    )
+    try:
+        a = await _signed_in(admin, f"c-{tag}@x.vn")
+        await _signed_in(admin, f"d-{tag}@x.vn")
+        for email in (f"c-{tag}@x.vn", f"d-{tag}@x.vn"):
+            await service.assign_org_admin(_ctx(), tenant_id=created.tenant_id, email=email)
+        async with admin.connect() as conn:
+            await conn.execute(
+                sa.text("REVOKE INSERT ON platform.provisioning_audit FROM dw_provisioner")
+            )
+        try:
+            with pytest.raises(ProgrammingError):
+                await service.remove_org_admin(_ctx(), tenant_id=created.tenant_id, user_id=a)
+        finally:
+            async with admin.connect() as conn:
+                await conn.execute(
+                    sa.text("GRANT INSERT ON platform.provisioning_audit TO dw_provisioner")
+                )
+        assert await _roles_of(admin, created.tenant_id, a) == [["org_admin"]]
+    finally:
+        await admin.dispose()

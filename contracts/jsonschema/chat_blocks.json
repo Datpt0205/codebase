@@ -1,0 +1,634 @@
+{
+  "$defs": {
+    "ChatCardBlock": {
+      "additionalProperties": false,
+      "description": "A record in a few lines, and its page.",
+      "properties": {
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/ChatCardField"
+          },
+          "maxItems": 20,
+          "title": "Fields",
+          "type": "array"
+        },
+        "link": {
+          "anyOf": [
+            {
+              "pattern": "^/([^/\\\\\\s][^\\s]{0,499})?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Link"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "type": {
+          "const": "card",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "title",
+        "fields"
+      ],
+      "title": "ChatCardBlock",
+      "type": "object"
+    },
+    "ChatCardField": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "value"
+      ],
+      "title": "ChatCardField",
+      "type": "object"
+    },
+    "ChatChoiceBlock": {
+      "additionalProperties": false,
+      "description": "One pick among options code found.",
+      "properties": {
+        "options": {
+          "items": {
+            "$ref": "#/$defs/ChatChoiceOption"
+          },
+          "maxItems": 30,
+          "minItems": 1,
+          "title": "Options",
+          "type": "array"
+        },
+        "prompt": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Prompt",
+          "type": "string"
+        },
+        "type": {
+          "const": "choice",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "prompt",
+        "options"
+      ],
+      "title": "ChatChoiceBlock",
+      "type": "object"
+    },
+    "ChatChoiceOption": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "value": {
+          "pattern": "^[A-Za-z0-9_.:-]{1,100}$",
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "value"
+      ],
+      "title": "ChatChoiceOption",
+      "type": "object"
+    },
+    "ChatConfirmBlock": {
+      "additionalProperties": false,
+      "description": "A statement the person confirms, bound to what they were shown.",
+      "properties": {
+        "content_hash": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Content Hash",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "statement": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Statement",
+          "type": "string"
+        },
+        "subject_version": {
+          "minimum": 0,
+          "title": "Subject Version",
+          "type": "integer"
+        },
+        "type": {
+          "const": "confirm",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "statement",
+        "subject_version",
+        "content_hash",
+        "label"
+      ],
+      "title": "ChatConfirmBlock",
+      "type": "object"
+    },
+    "ChatDateField": {
+      "additionalProperties": false,
+      "description": "A calendar day, sent as ``YYYY-MM-DD``; ``value`` is the one it holds now.",
+      "properties": {
+        "kind": {
+          "const": "date",
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "label"
+      ],
+      "title": "ChatDateField",
+      "type": "object"
+    },
+    "ChatDecisionBlock": {
+      "additionalProperties": false,
+      "description": "A pending approval the person may decide now, said in words.",
+      "properties": {
+        "approval_id": {
+          "format": "uuid",
+          "title": "Approval Id",
+          "type": "string"
+        },
+        "approval_type": {
+          "pattern": "^[a-z][a-z0-9_.]{0,99}$",
+          "title": "Approval Type",
+          "type": "string"
+        },
+        "approve_label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Approve Label",
+          "type": "string"
+        },
+        "requires_comment": {
+          "title": "Requires Comment",
+          "type": "boolean"
+        },
+        "return_label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Return Label",
+          "type": "string"
+        },
+        "statement": {
+          "maxLength": 4000,
+          "minLength": 1,
+          "title": "Statement",
+          "type": "string"
+        },
+        "subject_version": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subject Version"
+        },
+        "type": {
+          "const": "decision",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "approval_id",
+        "approval_type",
+        "statement",
+        "requires_comment",
+        "approve_label",
+        "return_label"
+      ],
+      "title": "ChatDecisionBlock",
+      "type": "object"
+    },
+    "ChatFileBlock": {
+      "additionalProperties": false,
+      "description": "A file attached in the chat, and where it stands.",
+      "properties": {
+        "file_id": {
+          "format": "uuid",
+          "title": "File Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "size_bytes": {
+          "minimum": 1,
+          "title": "Size Bytes",
+          "type": "integer"
+        },
+        "state": {
+          "enum": [
+            "scanning",
+            "ready",
+            "refused"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "type": {
+          "const": "file",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "file_id",
+        "name",
+        "size_bytes",
+        "state"
+      ],
+      "title": "ChatFileBlock",
+      "type": "object"
+    },
+    "ChatFormBlock": {
+      "additionalProperties": false,
+      "description": "A few typed values to fill in, bound to the subject's version.",
+      "properties": {
+        "fields": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "date": "#/$defs/ChatDateField",
+                "quantity": "#/$defs/ChatQuantityField",
+                "text": "#/$defs/ChatTextField"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/ChatDateField"
+              },
+              {
+                "$ref": "#/$defs/ChatQuantityField"
+              },
+              {
+                "$ref": "#/$defs/ChatTextField"
+              }
+            ]
+          },
+          "maxItems": 5,
+          "minItems": 1,
+          "title": "Fields",
+          "type": "array"
+        },
+        "prompt": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Prompt",
+          "type": "string"
+        },
+        "subject": {
+          "pattern": "^[A-Za-z0-9_.:-]{1,100}$",
+          "title": "Subject",
+          "type": "string"
+        },
+        "subject_version": {
+          "minimum": 0,
+          "title": "Subject Version",
+          "type": "integer"
+        },
+        "submit_label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Submit Label",
+          "type": "string"
+        },
+        "type": {
+          "const": "form",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "subject",
+        "prompt",
+        "fields",
+        "subject_version",
+        "submit_label"
+      ],
+      "title": "ChatFormBlock",
+      "type": "object"
+    },
+    "ChatQuantityField": {
+      "additionalProperties": false,
+      "description": "A quantity in ``unit``, above zero, with at most ``decimals`` decimals.",
+      "properties": {
+        "decimals": {
+          "maximum": 6,
+          "minimum": 0,
+          "title": "Decimals",
+          "type": "integer"
+        },
+        "kind": {
+          "const": "quantity",
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "unit": {
+          "maxLength": 20,
+          "minLength": 1,
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{1,14}(\\.\\d{1,6})?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "label",
+        "unit",
+        "decimals"
+      ],
+      "title": "ChatQuantityField",
+      "type": "object"
+    },
+    "ChatStepBlock": {
+      "additionalProperties": false,
+      "description": "A step that takes one press, offered as a card.",
+      "properties": {
+        "state": {
+          "enum": [
+            "open",
+            "done"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "step": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}(\\.[a-z0-9_]{1,40}){0,2}$",
+          "title": "Step",
+          "type": "string"
+        },
+        "subject_version": {
+          "minimum": 1,
+          "title": "Subject Version",
+          "type": "integer"
+        },
+        "type": {
+          "const": "step",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "step",
+        "state",
+        "subject_version"
+      ],
+      "title": "ChatStepBlock",
+      "type": "object"
+    },
+    "ChatTableBlock": {
+      "additionalProperties": false,
+      "description": "Columns and rows of text.",
+      "properties": {
+        "columns": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 12,
+          "minItems": 1,
+          "title": "Columns",
+          "type": "array"
+        },
+        "rows": {
+          "items": {
+            "items": {
+              "maxLength": 4000,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "maxItems": 200,
+          "title": "Rows",
+          "type": "array"
+        },
+        "type": {
+          "const": "table",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "columns",
+        "rows"
+      ],
+      "title": "ChatTableBlock",
+      "type": "object"
+    },
+    "ChatTextField": {
+      "additionalProperties": false,
+      "description": "A short text of at most ``max_length`` (UTF-16 units, as the browser\ncounts them).",
+      "properties": {
+        "kind": {
+          "const": "text",
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "max_length": {
+          "maximum": 4000,
+          "minimum": 1,
+          "title": "Max Length",
+          "type": "integer"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,39}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "label",
+        "max_length"
+      ],
+      "title": "ChatTextField",
+      "type": "object"
+    }
+  },
+  "items": {
+    "discriminator": {
+      "mapping": {
+        "card": "#/$defs/ChatCardBlock",
+        "choice": "#/$defs/ChatChoiceBlock",
+        "confirm": "#/$defs/ChatConfirmBlock",
+        "decision": "#/$defs/ChatDecisionBlock",
+        "file": "#/$defs/ChatFileBlock",
+        "form": "#/$defs/ChatFormBlock",
+        "step": "#/$defs/ChatStepBlock",
+        "table": "#/$defs/ChatTableBlock"
+      },
+      "propertyName": "type"
+    },
+    "oneOf": [
+      {
+        "$ref": "#/$defs/ChatCardBlock"
+      },
+      {
+        "$ref": "#/$defs/ChatConfirmBlock"
+      },
+      {
+        "$ref": "#/$defs/ChatChoiceBlock"
+      },
+      {
+        "$ref": "#/$defs/ChatTableBlock"
+      },
+      {
+        "$ref": "#/$defs/ChatDecisionBlock"
+      },
+      {
+        "$ref": "#/$defs/ChatFormBlock"
+      },
+      {
+        "$ref": "#/$defs/ChatFileBlock"
+      },
+      {
+        "$ref": "#/$defs/ChatStepBlock"
+      }
+    ]
+  },
+  "maxItems": 5,
+  "type": "array"
+}

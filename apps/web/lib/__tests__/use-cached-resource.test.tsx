@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { App } from "antd";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -55,5 +55,59 @@ describe("useCachedResource — workspace isolation", () => {
     await waitFor(() =>
       expect(second.result.current.data).toBe("data-for-ws-B"),
     );
+  });
+});
+
+describe("useCachedResource — refresh keeps what is on screen", () => {
+  it("never empties the data while a refresh is in flight", async () => {
+    let answer = "first";
+    let release: () => void = () => {};
+    const load = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          const value = answer;
+          release = () => resolve(value);
+          if (value === "first") resolve(value);
+        }),
+    );
+    const { result } = renderHook(
+      () => useCachedResource("thread:refresh", load),
+      { wrapper: App },
+    );
+    await waitFor(() => expect(result.current.data).toBe("first"));
+
+    answer = "second";
+    act(() => result.current.refresh());
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    // The poll is in flight: the old messages stay, no skeleton.
+    expect(result.current.data).toBe("first");
+    expect(result.current.loading).toBe(false);
+
+    act(() => release());
+    await waitFor(() => expect(result.current.data).toBe("second"));
+  });
+
+  it("reload, unlike refresh, empties the region until the answer", async () => {
+    let release: () => void = () => {};
+    let calls = 0;
+    const load = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          calls += 1;
+          if (calls === 1) resolve("first");
+          else release = () => resolve("second");
+        }),
+    );
+    const { result } = renderHook(
+      () => useCachedResource("thread:reload", load),
+      { wrapper: App },
+    );
+    await waitFor(() => expect(result.current.data).toBe("first"));
+
+    act(() => result.current.reload());
+    await waitFor(() => expect(result.current.loading).toBe(true));
+    expect(result.current.data).toBeNull();
+    act(() => release());
+    await waitFor(() => expect(result.current.data).toBe("second"));
   });
 });

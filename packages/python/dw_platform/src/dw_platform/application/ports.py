@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from types import TracebackType
 from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
@@ -19,8 +20,7 @@ if TYPE_CHECKING:
     from dw_platform.application.authorization import ApprovalAudience
     from dw_platform.application.directory import IdentityRef, WorkspaceMember
     from dw_platform.domain.approval import ApprovalDecision, ApprovalRequest
-    from dw_platform.domain.audit import AuditEvent
-    from dw_platform.domain.feedback import Feedback, FeedbackAttachment
+    from dw_platform.domain.audit import AuditEntry, AuditEvent
     from dw_platform.domain.outbox import OutboxBacklog, OutboxEvent
 
 
@@ -80,7 +80,7 @@ class AccessContextFactoryPort(Protocol):
 class AuthorizationPort(Protocol):
     """Decides whether a principal may perform an action on a resource.
 
-    Distinct from entitlement (plan capability) checks by design (§15.1).
+    Distinct from entitlement (plan capability) checks by design (section 15.1).
     """
 
     async def require(
@@ -158,8 +158,8 @@ class ApprovalRepositoryPort(Protocol):
     Reads are narrowed to the caller's workspace by the repository, since RLS
     on this table narrows by tenant only: another workspace's request is
     absent, exactly like another tenant's. And to what the caller's
-    `ApprovalAudience` may see (ADR 0004): a stamped request the caller may
-    neither decide nor asked for is absent the same way."""
+    `ApprovalAudience` may see (ADR 0004-approval-decider-stamped-as-required-scope): a stamped
+    request the caller may neither decide nor asked for is absent the same way."""
 
     async def add(self, request: ApprovalRequest) -> None: ...
 
@@ -173,11 +173,29 @@ class ApprovalRepositoryPort(Protocol):
 
     async def add_decision(self, decision: ApprovalDecision) -> None: ...
 
+    async def latest_decision(
+        self, request_id: UUID, *, workspace_id: UUID, audience: ApprovalAudience
+    ) -> ApprovalDecision | None:
+        """The last decision on a request ``audience`` may see (`get`'s rule)."""
+        ...
+
+    async def nominate(self, request: ApprovalRequest) -> None:
+        """Persist `request.nominee_id` alone, while the request is pending;
+        a request decided meanwhile is a `ConflictError`."""
+        ...
+
     async def list_pending(
         self, request: PageRequest, *, workspace_id: UUID, audience: ApprovalAudience
     ) -> Page[ApprovalRequest]:
         """The inbox, newest first and resumable. Pending work is bounded by how
         fast humans clear it, which on a stalled tenant is not bounded at all."""
+        ...
+
+    async def list_decided(
+        self, request: PageRequest, *, workspace_id: UUID, audience: ApprovalAudience
+    ) -> Page[ApprovalRequest]:
+        """The requests a person decided, the last one first, seen by the same
+        audience as the inbox. A withdrawn one was never decided."""
         ...
 
 
@@ -189,9 +207,16 @@ class AuditRepositoryPort(Protocol):
 
     async def append(self, event: AuditEvent) -> None: ...
 
-    async def list_page(self, request: PageRequest, *, workspace_id: UUID) -> Page[AuditEvent]:
+    async def list_page(
+        self,
+        request: PageRequest,
+        *,
+        workspace_id: UUID,
+        support_grant_id: UUID | None = None,
+    ) -> Page[AuditEntry]:
         """Newest first, resumable. The audit trail is the table that grows
-        without bound, so it is the one a bare ``limit`` truncates soonest."""
+        without bound, so it is the one a bare ``limit`` truncates soonest.
+        ``support_grant_id`` narrows it to the events that name that grant."""
         ...
 
     async def list_for_run(
@@ -200,67 +225,6 @@ class AuditRepositoryPort(Protocol):
         """One run's events, oldest first. Not paged: this is the timeline of a
         single aggregate, bounded by that run's own length rather than by how
         long the tenant has been a customer."""
-        ...
-
-
-class FeedbackRepositoryPort(Protocol):
-    """Member feedback: everyone in a workspace may add; admins read the inbox."""
-
-    async def add(
-        self,
-        *,
-        feedback_id: UUID,
-        tenant_id: UUID,
-        workspace_id: UUID,
-        author_id: UUID,
-        category: str,
-        message: str,
-        module: str | None = None,
-        page_path: str | None = None,
-        suggestion: str | None = None,
-    ) -> None: ...
-
-    async def add_attachment(
-        self,
-        *,
-        attachment_id: UUID,
-        feedback_id: UUID,
-        tenant_id: UUID,
-        workspace_id: UUID,
-        object_key: str,
-        content_type: str,
-        size_bytes: int,
-    ) -> None: ...
-
-    async def list_page(self, request: PageRequest) -> Page[Feedback]:
-        """Newest first and resumable, each with its attachments."""
-        ...
-
-    async def get_attachment(
-        self, feedback_id: UUID, attachment_id: UUID
-    ) -> FeedbackAttachment | None: ...
-
-
-class FeedbackAttachmentStoragePort(Protocol):
-    """Raw bytes behind a feedback screenshot (spec 003 US5).
-
-    ``put`` completes before the rows commit; a ``put`` that fails aborts the
-    whole feedback, and what was already stored is deleted best-effort. The
-    composition root satisfies this with the same object-storage adapter the
-    CRM's documents use, on a bucket of its own - this package may not import
-    the storage SDK (import-linter), only name what it needs.
-    """
-
-    async def put(self, key: str, data: bytes, content_type: str) -> None: ...
-
-    async def get(self, key: str) -> bytes: ...
-
-    async def delete(self, key: str) -> None: ...
-
-    async def list(self, prefix: str) -> list[str]:
-        """Every key under `prefix`. Tenant offboarding's export/purge is the
-        only caller that needs the whole set rather than one key it already
-        knows."""
         ...
 
 
@@ -307,8 +271,20 @@ class OutboxDrainPort(Protocol):
         """Record delivery. Called after the effect, so a crash retries it."""
         ...
 
-    async def record_failure(self, event_id: UUID, *, error: str) -> None:
-        """Keep the reason a delivery failed; the attempt was already counted."""
+    async def record_failure(self, event_id: UUID, *, error: str, retry_at: datetime) -> None:
+        """Keep the reason a delivery failed, and not claim the event again
+        before ``retry_at``; the attempt was already counted."""
+        ...
+
+    async def record_wait(self, event_id: UUID, *, reason: str, retry_at: datetime) -> None:
+        """Give the claim's attempt back and not claim the event again before
+        ``retry_at``: it waits for something that is not there, and failed
+        nothing."""
+        ...
+
+    async def exhausted(self, *, max_attempts: int, limit: int) -> list[OutboxEvent]:
+        """Undelivered events that spent ``max_attempts``, across tenants, oldest
+        first: what no dispatcher will claim again until a person sends it back."""
         ...
 
     async def backlog(self, *, event_types: Sequence[str], max_attempts: int) -> OutboxBacklog:
@@ -327,7 +303,6 @@ class PlatformUnitOfWork(Protocol):
 
     approvals: ApprovalRepositoryPort
     audit: AuditRepositoryPort
-    feedback: FeedbackRepositoryPort
     outbox: OutboxRepositoryPort
 
     async def __aenter__(self) -> PlatformUnitOfWork: ...

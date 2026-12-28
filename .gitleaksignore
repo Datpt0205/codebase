@@ -23,3 +23,19 @@
 # the settings never print them. Read by hand; the file was removed with the
 # Zalo channel, and this fingerprint covers the commit that still carries it.
 dfa0f399fa358671928216004984c62b9e1c187b:apps/worker/tests/unit/test_zalo_poll_consumer.py:generic-api-key:58
+
+# Invented values, each read by hand (2026-12-28): made-up temporary passwords in
+# two tests of the accounts screens, and document keys of an evaluation set about
+# an imaginary stock list. None was ever accepted by a running system.
+cce06e5e4f4532d6c51b2bf8ca833e4b5fcf6a73:apps/web/components/__tests__/sign-in-accounts.test.tsx:generic-api-key:166
+e801df16e2205e879cc176c7e396516b9e4b96b4:evals/fixtures/cases/pf_retrieval.json:generic-api-key:65
+e801df16e2205e879cc176c7e396516b9e4b96b4:evals/fixtures/cases/pf_retrieval.json:generic-api-key:72
+e801df16e2205e879cc176c7e396516b9e4b96b4:evals/fixtures/cases/pf_retrieval.json:generic-api-key:79
+e801df16e2205e879cc176c7e396516b9e4b96b4:evals/fixtures/cases/pf_retrieval.json:generic-api-key:86
+e801df16e2205e879cc176c7e396516b9e4b96b4:evals/fixtures/cases/pf_retrieval.json:generic-api-key:200
+e801df16e2205e879cc176c7e396516b9e4b96b4:packages/python/dw_platform/tests/integration/test_keycloak_accounts.py:generic-api-key:139
+e801df16e2205e879cc176c7e396516b9e4b96b4:packages/python/dw_platform/tests/integration/test_keycloak_accounts.py:generic-api-key:160
+e801df16e2205e879cc176c7e396516b9e4b96b4:packages/python/dw_platform/tests/integration/test_keycloak_accounts.py:generic-api-key:201
+e801df16e2205e879cc176c7e396516b9e4b96b4:packages/python/dw_platform/tests/integration/test_keycloak_accounts.py:generic-api-key:217
+e801df16e2205e879cc176c7e396516b9e4b96b4:packages/python/dw_platform/tests/integration/test_keycloak_accounts.py:generic-api-key:220
+e801df16e2205e879cc176c7e396516b9e4b96b4:packages/python/dw_platform/tests/integration/test_keycloak_accounts.py:generic-api-key:235

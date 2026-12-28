@@ -8,12 +8,13 @@ never share the ``dw_app`` pool.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
@@ -21,9 +22,20 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from dw_kernel.errors import ConflictError, NotFoundError
 from dw_platform.adapters.persistence import tables
+from dw_platform.adapters.persistence.integrity import constraint_of
 from dw_platform.adapters.persistence.repositories import SqlAuditRepository
+from dw_platform.adapters.persistence.separation_of_duties import (
+    separation_of_duties_conflict,
+)
+from dw_platform.adapters.persistence.served_workspace import (
+    bind,
+    bind_if_unbound,
+    current_binding,
+)
 from dw_platform.adapters.persistence.support_grants import grant_from_row, support_staff_conflict
 from dw_platform.application.provisioning import (
+    ORG_ADMIN_ROLE,
+    NewServiceAccount,
     OffboardingStatus,
     OperatorRef,
     SupportRequestSummary,
@@ -31,7 +43,9 @@ from dw_platform.application.provisioning import (
     TenantSummary,
     UserRef,
 )
+from dw_platform.application.served_workspace import ServedWorkspace
 from dw_platform.application.support_access import (
+    SUPPORT_ACCESS_FEATURE,
     GrantStatus,
     SupportGrant,
     SupportRefusal,
@@ -77,6 +91,10 @@ class SqlProvisioningRepository:
                 tables.tenants.c.status,
                 tables.tenants.c.created_at,
                 tables.entitlements.c.plan_id,
+                sa.func.coalesce(
+                    tables.entitlements.c.feature_overrides.has_key(SUPPORT_ACCESS_FEATURE),
+                    sa.false(),
+                ).label("support_access"),
                 sa.func.coalesce(ws.c.n, 0).label("workspace_count"),
                 sa.func.coalesce(mem.c.n, 0).label("member_count"),
             )
@@ -102,6 +120,7 @@ class SqlProvisioningRepository:
                 workspace_count=row.workspace_count,
                 member_count=row.member_count,
                 created_at=row.created_at,
+                support_access=row.support_access,
             )
             for row in rows
         ]
@@ -149,7 +168,11 @@ class SqlProvisioningRepository:
         slug: str,
         name: str,
         plan_id: str,
-    ) -> None:
+        service_accounts: Sequence[NewServiceAccount] = (),
+        served_by: UUID,
+        served_audit_id: UUID,
+        occurred_at: datetime,
+    ) -> bool:
         async with self.session_factory() as session, session.begin():
             await session.execute(
                 sa.insert(tables.tenants).values(
@@ -169,6 +192,79 @@ class SqlProvisioningRepository:
                     id=entitlement_id, tenant_id=tenant_id, plan_id=plan_id
                 )
             )
+            for account in service_accounts:
+                await session.execute(
+                    sa.insert(tables.users).values(
+                        id=account.user_id,
+                        subject=account.subject,
+                        display_name=account.display_name,
+                    )
+                )
+                await session.execute(
+                    sa.insert(tables.memberships).values(
+                        id=account.membership_id,
+                        tenant_id=tenant_id,
+                        workspace_id=workspace_id,
+                        user_id=account.user_id,
+                        role_keys=list(account.role_keys),
+                    )
+                )
+            return await bind_if_unbound(
+                session,
+                ServedWorkspace(tenant_id, workspace_id),
+                set_by=served_by,
+                actor_id=served_by,
+                audit_id=served_audit_id,
+                occurred_at=occurred_at,
+                details={"first_company": True},
+            )
+
+    async def served_workspace(self) -> ServedWorkspace | None:
+        async with self.session_factory() as session:
+            return await current_binding(session)
+
+    async def serve_main_workspace(
+        self, *, tenant_id: UUID, set_by: UUID, audit_id: UUID, occurred_at: datetime
+    ) -> ServedWorkspace:
+        async with self.session_factory() as session, session.begin():
+            # The tenant's row locked, so it cannot be locked or offboarded
+            # between this read and the binding.
+            status = await session.scalar(
+                sa.select(tables.tenants.c.status)
+                .where(tables.tenants.c.id == tenant_id)
+                .with_for_update()
+            )
+            if status is None:
+                raise NotFoundError(
+                    "Không tìm thấy công ty này: có thể nó đã bị xóa. Tải lại trang.",
+                    details={"tenant_id": str(tenant_id)},
+                )
+            if status != "active":
+                raise ConflictError(
+                    "chỉ phục vụ được công ty đang hoạt động",
+                    details={"tenant_id": str(tenant_id), "status": status},
+                )
+            workspace_id = await session.scalar(
+                sa.select(tables.workspaces.c.id).where(
+                    tables.workspaces.c.tenant_id == tenant_id,
+                    tables.workspaces.c.slug == "main",
+                )
+            )
+            if workspace_id is None:
+                raise NotFoundError(
+                    "Công ty này chưa có không gian làm việc chính.",
+                    details={"tenant_id": str(tenant_id)},
+                )
+            served = ServedWorkspace(tenant_id, workspace_id)
+            await bind(
+                session,
+                served,
+                set_by=set_by,
+                audit_id=audit_id,
+                occurred_at=occurred_at,
+                previous=await current_binding(session),
+            )
+        return served
 
     async def set_tenant_status(self, tenant_id: UUID, status: str) -> bool:
         async with self.session_factory() as session, session.begin():
@@ -176,6 +272,21 @@ class SqlProvisioningRepository:
                 sa.update(tables.tenants)
                 .where(tables.tenants.c.id == tenant_id)
                 .values(status=status)
+            )
+        assert isinstance(result, CursorResult)
+        return bool(result.rowcount)
+
+    async def set_support_access(self, tenant_id: UUID, enabled: bool) -> bool:
+        # Changed in place, so a feature another operator turns on at the same
+        # moment is not lost to a list read before it.
+        features = tables.entitlements.c.feature_overrides - SUPPORT_ACCESS_FEATURE
+        if enabled:
+            features = features.concat(sa.cast([SUPPORT_ACCESS_FEATURE], JSONB))
+        async with self.session_factory() as session, session.begin():
+            result = await session.execute(
+                sa.update(tables.entitlements)
+                .where(tables.entitlements.c.tenant_id == tenant_id)
+                .values(feature_overrides=features)
             )
         assert isinstance(result, CursorResult)
         return bool(result.rowcount)
@@ -191,14 +302,16 @@ class SqlProvisioningRepository:
                     )
                 )
         except IntegrityError as exc:
-            if _ACTIVE_REQUEST_INDEX in str(exc.orig):
+            constraint = constraint_of(exc)
+            if constraint == _ACTIVE_REQUEST_INDEX:
                 raise ConflictError(
-                    "an offboarding request is already in flight for this tenant",
+                    "Công ty này đang có một yêu cầu xóa chưa xong.",
                     details={"tenant_id": str(tenant_id)},
                 ) from exc
-            if _TENANT_FK in str(exc.orig):
+            if constraint == _TENANT_FK:
                 raise NotFoundError(
-                    "unknown tenant", details={"tenant_id": str(tenant_id)}
+                    "Không tìm thấy công ty này: có thể nó đã bị xóa. Tải lại trang.",
+                    details={"tenant_id": str(tenant_id)},
                 ) from exc
             raise
 
@@ -307,11 +420,108 @@ class SqlProvisioningRepository:
                         .values(role_keys=roles)
                     )
             except IntegrityError as exc:
-                # A support staff member is never placed in a tenant (ADR 0024).
-                conflict = support_staff_conflict(exc)
+                # A support staff member is never placed in a tenant (ADR 0024),
+                # and a role one person may not hold with the roles they have
+                # is refused by the database (separation of duties): a 409
+                # naming the rule, never a 500 (UAT 2026-12-09).
+                conflict = separation_of_duties_conflict(exc) or support_staff_conflict(exc)
                 if conflict is None:
                     raise
                 raise conflict from exc
+
+    async def list_org_admins(self, tenant_id: UUID) -> list[UserRef] | None:
+        m, u = tables.memberships, tables.users
+        async with self.session_factory() as session:
+            if (
+                await session.scalar(
+                    sa.select(tables.tenants.c.id).where(tables.tenants.c.id == tenant_id)
+                )
+                is None
+            ):
+                return None
+            rows = (
+                await session.execute(
+                    sa.select(u.c.id, u.c.email, u.c.display_name)
+                    .where(
+                        u.c.id.in_(
+                            sa.select(m.c.user_id).where(
+                                m.c.tenant_id == tenant_id, m.c.role_keys.has_key(ORG_ADMIN_ROLE)
+                            )
+                        )
+                    )
+                    .order_by(u.c.display_name, u.c.id)
+                )
+            ).all()
+        return [UserRef(user_id=r.id, email=r.email, display_name=r.display_name) for r in rows]
+
+    async def remove_org_admin(
+        self,
+        *,
+        tenant_id: UUID,
+        user_id: UUID,
+        removed_by: UUID,
+        audit_id: UUID,
+        occurred_at: datetime,
+    ) -> None:
+        m = tables.memberships
+        async with self.session_factory() as session, session.begin():
+            # The tenant's row locked first, as every org-admin removal of the
+            # tenant does: two operators removing its last two admins at once
+            # are serialised here, so the second one counts what the first left.
+            status = await session.scalar(
+                sa.select(tables.tenants.c.status)
+                .where(tables.tenants.c.id == tenant_id)
+                .with_for_update()
+            )
+            if status is None:
+                raise NotFoundError(
+                    "Không tìm thấy công ty này: có thể nó đã bị xóa. Tải lại trang.",
+                    details={"tenant_id": str(tenant_id)},
+                )
+            held = (
+                await session.execute(
+                    sa.select(m.c.id, m.c.user_id, m.c.workspace_id, m.c.role_keys)
+                    .where(m.c.tenant_id == tenant_id, m.c.role_keys.has_key(ORG_ADMIN_ROLE))
+                    .with_for_update()
+                )
+            ).all()
+            theirs = [row for row in held if row.user_id == user_id]
+            if not theirs:
+                # Another tenant's person, or one who is not an admin here:
+                # the same answer, so the route confirms nothing about either.
+                raise NotFoundError(
+                    "không có quản trị viên này trong công ty", details={"user_id": str(user_id)}
+                )
+            if status == "active" and not {row.user_id for row in held} - {user_id}:
+                raise ConflictError(
+                    "Đây là quản trị viên cuối cùng của công ty: giao người khác"
+                    " làm quản trị viên trước rồi mới gỡ người này.",
+                    details={"tenant_id": str(tenant_id), "user_id": str(user_id)},
+                )
+            for row in theirs:
+                roles = [key for key in row.role_keys if key != ORG_ADMIN_ROLE]
+                if roles:
+                    await session.execute(
+                        sa.update(m).where(m.c.id == row.id).values(role_keys=roles)
+                    )
+                else:
+                    # A membership holding no role is one the members screen
+                    # removes too (`tenant_members.plan_memberships`).
+                    await session.execute(sa.delete(m).where(m.c.id == row.id))
+            await session.execute(
+                sa.insert(tables.provisioning_audit).values(
+                    id=audit_id,
+                    actor_id=removed_by,
+                    action="platform.org_admin.remove",
+                    target_type="membership",
+                    target_id=str(user_id),
+                    details={
+                        "tenant_id": str(tenant_id),
+                        "workspace_ids": sorted(str(row.workspace_id) for row in theirs),
+                    },
+                    occurred_at=occurred_at,
+                )
+            )
 
     async def list_operators(self) -> list[OperatorRef]:
         stmt = (
@@ -480,10 +690,13 @@ class SqlProvisioningRepository:
                 )
             ).first()
             if current is None:
-                raise NotFoundError("support grant not found", details={"grant_id": str(grant_id)})
+                raise NotFoundError(
+                    "Không tìm thấy yêu cầu cấp quyền hỗ trợ này.",
+                    details={"grant_id": str(grant_id)},
+                )
             if current.status != GrantStatus.PENDING_ASSIGNMENT.value:
                 raise ConflictError(
-                    "only a grant waiting for assignment can be assigned",
+                    "Chỉ giao người được cho yêu cầu đang chờ giao.",
                     details={
                         "reason_code": SupportRefusal.WRONG_STATUS.value,
                         "status": current.status,
@@ -501,7 +714,7 @@ class SqlProvisioningRepository:
             ).first()
             if listed is None:
                 raise ConflictError(
-                    "a grant is only ever assigned to support staff",
+                    "Chỉ giao được cho nhân viên hỗ trợ.",
                     details={"reason_code": SupportRefusal.STAFF_REQUIRED.value},
                 )
             row = (

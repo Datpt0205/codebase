@@ -6,17 +6,24 @@ and application handlers depend only on the protocols.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from decimal import Decimal
-from typing import Literal, Protocol, TypeVar
+from typing import Literal, Protocol, TypeVar, runtime_checkable
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
 from dw_agent_runtime.contracts import RunContext
-from dw_kernel.errors import DomainError
+from dw_agent_runtime.model.images import ModelImage
+from dw_kernel.errors import ConflictError, DomainError, InfrastructureError
 
 OutputT = TypeVar("OutputT", bound=BaseModel)
+
+
+class RunNotWaitingError(ConflictError):
+    """The run waits for no decision: it moved on, or another process took
+    its decision up first (`WorkflowRunnerPort.resume`)."""
+
 
 RouteKind = Literal["auto", "structured_extraction", "reasoning", "deep_reasoning"]
 
@@ -36,6 +43,10 @@ class ModelRequest(BaseModel):
     max_output_tokens: int | None = None
     # "auto" preserves legacy routing (task=="reasoning" -> reasoning route).
     route_kind: RouteKind = "auto"
+    # Images sent beside the prompt (a scanned page): only to the profile's vision route, through
+    # an adapter that sends
+    # them, else the call is refused (`RoutingModelGateway`).
+    images: tuple[ModelImage, ...] = ()
 
 
 class ModelOutputInvalidError(DomainError):
@@ -46,6 +57,15 @@ class ModelOutputInvalidError(DomainError):
     budget refusal or a prompt/variable mismatch, which are other
     `DomainError`s and must not be dressed up as a misunderstanding.
     """
+
+
+class ModelAnswerCutError(InfrastructureError):
+    """The server stopped the answer at its output limit (``finish_reason``
+    ``length``): the room a request leaves for output was too small for it.
+    Infrastructure, so a fallback route with more room is still tried; never
+    "busy", since asking the same server again gives the same cut answer
+    (UAT 2026-12-09: a scan's page cut at 2,400 tokens was retried five
+    times as a busy server, and its job failed)."""
 
 
 class ModelGateway(Protocol):
@@ -59,6 +79,36 @@ class ModelGateway(Protocol):
         *,
         run_context: RunContext,
     ) -> OutputT: ...
+
+
+@runtime_checkable
+class StreamingModelGateway(ModelGateway, Protocol):
+    """Gateway that hands over a model's text as it is written: `str` pieces of
+    the raw answer, then the validated output as the last item. A provider that
+    cannot stream gives the output alone."""
+
+    def stream_structured(
+        self,
+        request: ModelRequest,
+        output_type: type[OutputT],
+        *,
+        run_context: RunContext,
+    ) -> AsyncGenerator[str | OutputT, None]: ...
+
+
+@runtime_checkable
+class ScoringModelGateway(ModelGateway, Protocol):
+    """Gateway that can also say how sure the model was of each value of its
+    output (`dw_agent_runtime.model.scoring`): the probability of each value
+    by its JSON path, or None when the route answering gave none."""
+
+    async def generate_structured_scored(
+        self,
+        request: ModelRequest,
+        output_type: type[OutputT],
+        *,
+        run_context: RunContext,
+    ) -> tuple[OutputT, Mapping[str, float] | None]: ...
 
 
 class TracedModelGateway(ModelGateway, Protocol):
@@ -153,4 +203,17 @@ class WorkflowRunnerPort(Protocol):
         run_context: RunContext,
         run_id: UUID,
         resume_payload: dict[str, object],
-    ) -> None: ...
+    ) -> None:
+        """Take the run up with its decision. Exactly one caller does: a run
+        that is not waiting, or that another process took up first, is a
+        `RunNotWaitingError` and nothing ran here."""
+        ...
+
+    async def withdraw(self, *, run_context: RunContext, run_id: UUID) -> None:
+        """End a run parked on an approval nobody will decide any more.
+
+        Its subject moved on without the decision (a quote priced again while
+        it waited, an order revised): the run is settled as cancelled, never
+        resumed, and its per-run spend entry is freed as any ending frees it.
+        """
+        ...

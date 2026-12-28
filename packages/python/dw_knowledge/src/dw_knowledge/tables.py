@@ -132,6 +132,10 @@ ingest_jobs = sa.Table(
         nullable=False,
         server_default=sa.text("'{tenant:*}'::text[]"),
     ),
+    # The server's check of a global upload: true only
+    # when the uploader held `knowledge.publish_global` at enqueue. `scope` is
+    # the uploader's choice; the worker publishes across tenants on this.
+    sa.Column("publish_global_checked", sa.Boolean, nullable=False, server_default=sa.false()),
 )
 
 

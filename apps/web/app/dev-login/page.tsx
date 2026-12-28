@@ -7,7 +7,7 @@ import { LoginOutlined } from "@ant-design/icons";
 import type { DemoUser } from "@dw/contracts";
 import { AUTH_MODE } from "../../lib/auth/config";
 import { errorMessage } from "../../lib/error-message";
-import { roleLabel } from "../../lib/nav/roles";
+import { distinctRoleLabels } from "../../lib/nav/roles";
 import { apiClient, loginAsDev } from "../../lib/session";
 
 /** Dev-only one-click login (host `make dev` without Keycloak). */
@@ -75,8 +75,8 @@ export default function DevLoginPage() {
                 </Typography.Text>
               </div>
               <Flex wrap gap={4}>
-                {u.roles.map((r) => (
-                  <Tag key={r}>{roleLabel(r)}</Tag>
+                {distinctRoleLabels(u.roles).map((label) => (
+                  <Tag key={label}>{label}</Tag>
                 ))}
               </Flex>
               <Button

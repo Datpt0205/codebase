@@ -18,10 +18,10 @@ and research steps, a real product, a real customer.
    defects that reached the customer. Without these nobody can say the process
    is faster.
 
-3. Bring the platform code up to date from the product it was extracted from, in
-   reviewed batches, each cleaned of customer names before it is public: runtime,
-   platform and migrations, web and `@dw/ui`, then operations. The skills here
-   are ahead of the code they work on.
+3. Bring over what the 2026-12-28 update left behind, each when a first product
+   needs it: the sandboxed file reader service, the on-premises stack (one
+   script per machine, dashboards, log shipping, the mail bridge), the PDF
+   source viewer, the process-map drawing, the browser walks of a full case.
 4. Run `make seed-dev` and one real deploy with `scripts/deploy.sh`: both are
    tested on their logic only.
 
@@ -30,7 +30,8 @@ and research steps, a real product, a real customer.
 - 2026-12-28: ADR 0038 accepted.
 - 2026-12-28: one customer, one private repository, holding every worker that
   customer asks for; another customer starts again from this codebase.
-- 2026-12-28: the platform code is brought up to date here in batches (3 above).
+- 2026-12-28: the platform code is brought up to date here (slice log), and what
+  was left behind waits for a product that needs it (3 above).
 
 ## Slice log
 
@@ -45,3 +46,9 @@ and research steps, a real product, a real customer.
 - 2026-12-28: `presale-survey` and `_template/presale.md`: how standard the
   process is, whether each connection was really tried, the detour priced on its
   own line, unknowns turned into conditions of the contract.
+- 2026-12-28: the shared code caught up with the first product: runtime,
+  platform, knowledge, memory, API, worker, the web shell and `@dw/ui`, one
+  migration (`9e00ce76c127`, applied, rolled back and applied again on an empty
+  PostgreSQL). Customer
+  words, screens and tests were cut. CI built the containers, signed a
+  demo user in and ran the integration suites; the browser walks were not run.

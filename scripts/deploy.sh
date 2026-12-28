@@ -2,6 +2,11 @@
 # In-place deploy on a host that already holds the repo, the .env and the volumes.
 #
 #   scripts/deploy.sh <branch, tag or commit> [<environment>]
+#   scripts/deploy.sh setup-code <environment>
+#
+# The second form prints the one-time code that makes the first administrator,
+# and nothing once one exists. It is its own command, never part of a deploy:
+# a deploy run from CI would leave the code in the job's log.
 #
 # A commit is how you deploy exactly what was accepted, and how you go back.
 # Going back does not undo a migration: when the version you leave changed data,
@@ -34,6 +39,16 @@ esac
 
 cd "$DEPLOY_DIR"
 
+# shellcheck disable=SC2086  # OVERLAY is a deliberate word-split of compose flags
+COMPOSE=(docker compose --env-file .env -f "$COMPOSE_BASE" $OVERLAY)
+
+if [ "$REF" = setup-code ]; then
+  # The migrate service is the api image as dw_migrator on the stack's own
+  # network: the one role that may write the code.
+  exec "${COMPOSE[@]}" run --rm --no-deps -T -v "$PWD/scripts:/scripts:ro" \
+    --entrypoint python migrate /scripts/setup_code.py
+fi
+
 echo ">> environment : $ENVIRONMENT"
 echo ">> asked for   : $REF"
 git fetch origin --tags --quiet
@@ -44,9 +59,6 @@ TARGET=$(git rev-parse --verify --quiet "origin/$REF^{commit}" \
 echo ">> was         : $(git rev-parse --short HEAD)"
 git checkout --quiet --force --detach "$TARGET"
 echo ">> HEAD        : $(git rev-parse --short HEAD) $(git log -1 --format=%s)"
-
-# shellcheck disable=SC2086  # OVERLAY is a deliberate word-split of compose flags
-COMPOSE=(docker compose --env-file .env -f "$COMPOSE_BASE" $OVERLAY)
 
 "${COMPOSE[@]}" --profile full up --build -d
 

@@ -49,5 +49,5 @@ export function memberName(
 ): string | null {
   if (!userId) return null;
   const match = members.find((member) => member.user_id === userId);
-  return match ? match.display_name : `${userId.slice(0, 8)}…`;
+  return match ? match.display_name : "Người dùng không còn trong danh bạ";
 }

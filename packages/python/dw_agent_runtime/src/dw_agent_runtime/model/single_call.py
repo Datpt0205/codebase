@@ -21,12 +21,20 @@ this closes. Built by `ModelStack.one_call`, which both composition roots use.
 
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator, Mapping
+from contextlib import aclosing
 from dataclasses import dataclass
 
 from dw_agent_runtime.allowance import DailyAllowance
 from dw_agent_runtime.contracts import RunContext
 from dw_agent_runtime.model.budget import RunBudgetLedger
-from dw_agent_runtime.ports import ModelGateway, ModelRequest, OutputT
+from dw_agent_runtime.ports import (
+    ModelGateway,
+    ModelRequest,
+    OutputT,
+    ScoringModelGateway,
+    StreamingModelGateway,
+)
 
 
 @dataclass(frozen=True)
@@ -54,4 +62,53 @@ class SingleCallModelGateway:
         finally:
             # The run is over when this call is: nothing will ever check
             # this entry again, and nothing else would ever free it.
+            self.ledger.forget(run_context.run_id)
+
+    async def generate_structured_scored(
+        self,
+        request: ModelRequest,
+        output_type: type[OutputT],
+        *,
+        run_context: RunContext,
+    ) -> tuple[OutputT, Mapping[str, float] | None]:
+        """Implements `ScoringModelGateway`, with the same check before and the
+        same entry freed after. Without it, every reading through this door
+        lost its confidences: the door is not a `ScoringModelGateway`, so the
+        reading fell back to the unscored call (2026-12-20, TC11 on the staging server:
+        neither the model server's logprobs nor the decision model ever reached a worker
+        reading the worker made). An inner gateway that cannot score gives
+        none."""
+        await self.allowance.require(run_context)
+        try:
+            if isinstance(self.inner, ScoringModelGateway):
+                return await self.inner.generate_structured_scored(
+                    request, output_type, run_context=run_context
+                )
+            output = await self.inner.generate_structured(
+                request, output_type, run_context=run_context
+            )
+            return output, None
+        finally:
+            self.ledger.forget(run_context.run_id)
+
+    async def stream_structured(
+        self,
+        request: ModelRequest,
+        output_type: type[OutputT],
+        *,
+        run_context: RunContext,
+    ) -> AsyncGenerator[str | OutputT, None]:
+        """`generate_structured` as it is written: the same check before, the
+        same entry freed after, a stream left early included."""
+        if not isinstance(self.inner, StreamingModelGateway):
+            yield await self.generate_structured(request, output_type, run_context=run_context)
+            return
+        await self.allowance.require(run_context)
+        try:
+            async with aclosing(
+                self.inner.stream_structured(request, output_type, run_context=run_context)
+            ) as pieces:
+                async for piece in pieces:
+                    yield piece
+        finally:
             self.ledger.forget(run_context.run_id)

@@ -9,7 +9,7 @@ membership); this attaches the admin roles to that identity, found by email.
 Idempotent: re-running updates the roles rather than duplicating the membership.
 
     DW_DATABASE_URL=postgresql+asyncpg://dw_migrator:...@host/dw \
-        uv run python scripts/grant_platform_admin.py --email datpt142@fpt.com
+        uv run python scripts/grant_platform_admin.py --email <their email>
 """
 
 from __future__ import annotations
@@ -96,8 +96,9 @@ async def _run(database_url: str, email: str, tenant_slug: str) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--email", default="datpt142@fpt.com", help="the user's email")
-    parser.add_argument("--tenant-slug", default="tenant-alpha", help="tenant to admin (FDX)")
+    # Required: a default would grant a fixed person whenever the flag is left off.
+    parser.add_argument("--email", required=True, help="the user's email")
+    parser.add_argument("--tenant-slug", required=True, help="the tenant to make them admin of")
     args = parser.parse_args()
 
     database_url = os.environ.get("DW_DATABASE_URL")

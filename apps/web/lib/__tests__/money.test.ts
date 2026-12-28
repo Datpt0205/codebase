@@ -1,73 +1,114 @@
 import { describe, expect, it } from "vitest";
 import {
-  formatCount,
+  CURRENCIES,
+  formatAmountInput,
   formatMoney,
-  formatMoneyNumber,
   formatMoneyShort,
+  formatQuantity,
+  formatShare,
   moneyInWords,
-  moneyInputFormatter,
-  moneyInputParser,
-  parseMoney,
+  parseAmountInput,
 } from "../money";
 
+// The space before the unit is a no-break space.
 const NBSP = "\u00a0";
 
-describe("formatMoney", () => {
-  it("groups with dots and ends in đ after a no-break space, never ₫", () => {
-    expect(formatMoney(1285000)).toBe(`1.285.000${NBSP}đ`);
-    expect(formatMoney(18450000000)).toBe(`18.450.000.000${NBSP}đ`);
-    expect(formatMoney(0)).toBe(`0${NBSP}đ`);
-    expect(formatMoney(-5000)).toBe(`-5.000${NBSP}đ`);
-    expect(formatMoney(999)).toBe(`999${NBSP}đ`);
-    expect(formatMoney(18450000000)).not.toContain("₫");
-    expect(formatMoneyNumber(18450000000)).toBe("18.450.000.000");
-    expect(formatCount(1234)).toBe("1.234");
-  });
-
-  it("shortens to tỷ, and is no good for a threshold", () => {
-    expect(formatMoneyShort(18450000000)).toBe(`18,45${NBSP}tỷ`);
-    expect(formatMoneyShort(14995000000)).toBe(formatMoneyShort(15000000000));
+describe("formatShare", () => {
+  it("writes a share as a percentage with a decimal comma, at most one decimal", () => {
+    expect(formatShare(0.85)).toBe("85%");
+    expect(formatShare(0.875)).toBe("87,5%");
+    expect(formatShare(2 / 3)).toBe("66,7%");
+    expect(formatShare(0)).toBe("0%");
+    expect(formatShare(1)).toBe("100%");
   });
 });
 
-describe("parseMoney", () => {
-  it.each([
-    "18.450.000.000",
-    "18,450,000,000",
-    "18450000000 đ",
-    "18.450.000.000đ",
-    " 18 450 000 000 ",
-  ])("reads %j", (text) => {
-    expect(parseMoney(text)).toEqual({ kind: "ok", value: 18450000000 });
+describe("formatMoney", () => {
+  it("writes dong with Vietnamese grouping and 'đ', not '₫'", () => {
+    expect(formatMoney(18_450_000_000, "VND")).toBe(`18.450.000.000${NBSP}đ`);
+    expect(formatMoney(0, "VND")).toBe(`0${NBSP}đ`);
+    expect(formatMoney(-125_400, "VND")).toBe(`-125.400${NBSP}đ`);
+    expect(formatMoney(1, "VND")).not.toContain("₫");
   });
 
-  it.each(["1.5", "1,5", "12.345,67", "12a", "9007199254740993"])(
-    "refuses %j instead of guessing",
+  it("shows the decimals a dong amount carries instead of rounding them off", () => {
+    expect(formatMoney(15_230.5, "VND")).toBe(`15.230,5${NBSP}đ`);
+  });
+
+  it("writes dollars with a decimal comma, cents always, and 'USD'", () => {
+    expect(formatMoney(1234.5, "USD")).toBe(`1.234,50${NBSP}USD`);
+    expect(formatMoney(12, "USD")).toBe(`12,00${NBSP}USD`);
+  });
+
+  it("keeps a unit price below a cent", () => {
+    expect(formatMoney(2.3456, "USD")).toBe(`2,3456${NBSP}USD`);
+  });
+});
+
+describe("formatMoney in every currency", () => {
+  it("formats each currency it names", () => {
+    expect(CURRENCIES.length).toBeGreaterThan(0);
+    for (const currency of CURRENCIES) {
+      const text = formatMoney(1234.5, currency);
+      expect(text).toMatch(/^1\.234,5/);
+      expect(text).not.toMatch(/₫|¥|\$/);
+    }
+  });
+
+  it("writes yen with grouping and 'JPY', keeping a fraction instead of rounding it", () => {
+    expect(formatMoney(12300, "JPY")).toBe(`12.300${NBSP}JPY`);
+    expect(formatMoney("0.65", "JPY")).toBe(`0,65${NBSP}JPY`);
+  });
+
+  it("takes the API's decimal strings as they are", () => {
+    expect(formatMoney("94115000", "VND")).toBe(`94.115.000${NBSP}đ`);
+    // USD always shows cents, and up to five decimals of a unit price.
+    expect(formatMoney("0.6150", "USD")).toBe(`0,615${NBSP}USD`);
+    // A price per metre as the case owner approved it, never rounded.
+    expect(formatMoney("0.40752", "USD")).toBe(`0,40752${NBSP}USD`);
+    expect(formatMoney("0.40595", "USD")).toBe(`0,40595${NBSP}USD`);
+  });
+});
+
+describe("formatQuantity", () => {
+  it("groups the Vietnamese way with a decimal comma", () => {
+    expect(formatQuantity("6100")).toBe("6.100");
+    expect(formatQuantity("12.5")).toBe("12,5");
+  });
+});
+
+describe("parseAmountInput", () => {
+  it.each([
+    ["18.450.000.000", "18450000000"],
+    ["18,450,000,000", "18450000000"],
+    ["18450000000 đ", "18450000000"],
+    ["12,5", "12.5"],
+    ["0.6150", "0.6150"],
+    ["0,615", "0.615"],
+    ["1.150", "1150"],
+    ["1.234,50", "1234.50"],
+    ["1,234.50", "1234.50"],
+  ])("reads %s as %s", (text, value) => {
+    expect(parseAmountInput(text)).toBe(value);
+  });
+
+  it.each(["1.2.3", "abc", "", "1.23.456", "12-3"])(
+    "refuses %j rather than guessing",
     (text) => {
-      expect(parseMoney(text).kind).toBe("invalid");
+      expect(parseAmountInput(text)).toBeNull();
     },
   );
 
-  it("says why, without blaming", () => {
-    expect(parseMoney("1.5")).toEqual({
-      kind: "invalid",
-      reason: "Số tiền phải là số nguyên",
-    });
-    expect(parseMoney("9007199254740993")).toEqual({
-      kind: "invalid",
-      reason: "Số tiền vượt giới hạn",
-    });
+  it("writes a decimal string back with grouping and a decimal comma", () => {
+    expect(formatAmountInput("18450000000")).toBe("18.450.000.000");
+    expect(formatAmountInput("0.615")).toBe("0,615");
   });
+});
 
-  it("tells empty from invalid", () => {
-    expect(parseMoney("")).toEqual({ kind: "empty" });
-    expect(parseMoney("   ")).toEqual({ kind: "empty" });
-  });
-
-  it("round-trips through the InputNumber helpers", () => {
-    expect(moneyInputFormatter(18450000000)).toBe("18.450.000.000");
-    expect(moneyInputParser("18,450,000,000")).toBe(18450000000);
-    expect(Number.isNaN(moneyInputParser("1.5"))).toBe(true);
+describe("formatMoneyShort", () => {
+  it("shortens to tỷ, and is no good for a threshold", () => {
+    expect(formatMoneyShort(18450000000)).toBe(`18,45${NBSP}tỷ`);
+    expect(formatMoneyShort(14995000000)).toBe(formatMoneyShort(15000000000));
   });
 });
 

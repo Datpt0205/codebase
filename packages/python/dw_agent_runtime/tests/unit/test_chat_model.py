@@ -96,6 +96,62 @@ def test_chat_completions_route_keeps_reasoning_effort_beside_the_request() -> N
     assert model.reasoning is None
 
 
+async def test_a_chat_route_off_by_its_chat_template_sends_the_switch_not_the_effort() -> None:
+    """An agent turn on a server that stops thinking by its chat template
+    (one server, onprem 1.11.0) sends what the structured adapter sends, on
+    the wire: one server 0.3.41 answers 400 to `reasoning_effort: none`."""
+    import json
+
+    import httpx
+
+    from dw_agent_runtime.adapters.chat_model import _chat_openai
+
+    sent: list[dict[str, object]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "id": "c",
+                "object": "chat.completion",
+                "created": 0,
+                "model": "m",
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": "ok"},
+                    }
+                ],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            },
+        )
+
+    def model(route: ModelRoute) -> ChatOpenAI:
+        return _chat_openai(
+            route,
+            base_url="http://model.test/v1",
+            api_key="k",
+            responses=False,
+            http_async_client=httpx.AsyncClient(transport=httpx.MockTransport(answer)),
+        )
+
+    off = ModelRoute(
+        provider="onprem", model="m", reasoning_effort="none", thinking_off="chat_template"
+    )
+    await model(off).ainvoke("xin chào")
+    await model(off.model_copy(update={"reasoning_effort": "low"})).ainvoke("xin chào")
+    await model(ModelRoute(provider="onprem", model="m", reasoning_effort="none")).ainvoke("x")
+    await model(off.model_copy(update={"thinking_off": "token_budget"})).ainvoke("x")
+    template_off, thinking, effort_off, budget_off = sent
+    assert (budget_off["reasoning_effort"], budget_off["thinking_budget_tokens"]) == ("low", 1)
+    assert template_off["chat_template_kwargs"] == {"enable_thinking": False}
+    assert "reasoning_effort" not in template_off
+    assert thinking["reasoning_effort"] == "low" and "chat_template_kwargs" not in thinking
+    assert effort_off["reasoning_effort"] == "none" and "chat_template_kwargs" not in effort_off
+
+
 def test_profile_without_a_chat_route_fails_loudly() -> None:
     with pytest.raises(ConfigError, match="no chat route"):
         make_factory(None).resolve("sales")

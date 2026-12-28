@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Badge, Button, Flex, Popover, Typography, theme } from "antd";
 import { BellOutlined, CheckOutlined } from "@ant-design/icons";
+import { Badge, Button, Empty, Listy, Popover, Typography } from "antd";
 import type { AppNotification, Inbox } from "@dw/contracts";
+import { useAuth } from "../lib/auth/auth-context";
 import { formatDateTime } from "../lib/dates";
 import { apiClient } from "../lib/session";
 
@@ -17,9 +18,18 @@ function internalPath(link: string | null): string | null {
   return link && link.startsWith("/") && !link.startsWith("//") ? link : null;
 }
 
+/** The bell in the navbar: the unread count, and the latest notifications.
+ * A notification belongs to a workspace, so someone in none (a Platform
+ * Operator before any tenant) has no inbox: the bell asks nothing, where the
+ * API would answer 401 for the missing tenant. */
 export function NotificationBell() {
+  const { active } = useAuth();
+  if (!active) return null;
+  return <WorkspaceBell />;
+}
+
+function WorkspaceBell() {
   const router = useRouter();
-  const { token } = theme.useToken();
   const [inbox, setInbox] = useState<Inbox | null>(null);
   const [open, setOpen] = useState(false);
 
@@ -64,76 +74,82 @@ export function NotificationBell() {
   const unread = inbox?.unread ?? 0;
   const items = inbox?.items ?? [];
 
-  const panel = (
-    <div className="w-80 max-w-[85vw]">
-      <Flex justify="space-between" align="center" className="mb-2">
-        <Typography.Text strong>Thông báo</Typography.Text>
-        {unread > 0 && (
-          <Button
-            type="link"
-            size="small"
-            icon={<CheckOutlined aria-hidden />}
-            onClick={() => void readAll()}
-          >
-            Đánh dấu đã đọc hết
-          </Button>
-        )}
-      </Flex>
-      {items.length === 0 ? (
-        <Typography.Paragraph type="secondary" className="!my-6 text-center">
-          Chưa có thông báo nào.
-        </Typography.Paragraph>
-      ) : (
-        <ul className="m-0 max-h-96 list-none overflow-y-auto p-0">
-          {items.map((item) => (
-            <li key={item.id}>
-              <button
-                type="button"
-                onClick={() => void follow(item)}
-                className="block w-full border-0 px-2 py-2 text-left"
-                style={{
-                  borderRadius: token.borderRadius,
-                  background:
-                    item.read_at === null
-                      ? token.colorPrimaryBg
-                      : "transparent",
-                  color: token.colorText,
-                }}
-              >
-                <Typography.Text strong className="block">
-                  {item.title}
-                </Typography.Text>
-                {item.body && (
-                  <Typography.Text type="secondary" className="block text-xs">
-                    {item.body}
-                  </Typography.Text>
-                )}
-                <Typography.Text type="secondary" className="block text-xs">
-                  {formatDateTime(item.created_at)}
-                </Typography.Text>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-
   return (
     <Popover
-      content={panel}
-      trigger="click"
-      placement="bottomRight"
       open={open}
       onOpenChange={setOpen}
+      trigger="click"
+      placement="bottomRight"
+      arrow={false}
+      title={
+        <div className="flex items-center justify-between gap-3">
+          <span>Thông báo</span>
+          {unread > 0 ? (
+            <Button
+              type="link"
+              size="small"
+              icon={<CheckOutlined aria-hidden />}
+              onClick={() => void readAll()}
+            >
+              Đánh dấu đã đọc
+            </Button>
+          ) : null}
+        </div>
+      }
+      content={
+        <div className="max-h-96 w-80 max-w-[85vw] overflow-y-auto">
+          {items.length === 0 ? (
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description="Không có thông báo mới"
+            />
+          ) : (
+            <Listy
+              items={items}
+              rowKey="id"
+              virtual={false}
+              itemRender={(item) => (
+                <Button
+                  type="text"
+                  block
+                  className="h-auto whitespace-normal py-2 text-start"
+                  onClick={() => void follow(item)}
+                >
+                  <span className="flex w-full flex-col items-start gap-0.5">
+                    <Typography.Text strong={item.read_at === null}>
+                      {item.title}
+                    </Typography.Text>
+                    {item.body ? (
+                      // A body may hold several lines (a worker's morning
+                      // brief): kept as written.
+                      <Typography.Text
+                        type="secondary"
+                        className="whitespace-pre-line"
+                      >
+                        {item.body}
+                      </Typography.Text>
+                    ) : null}
+                    <Typography.Text type="secondary">
+                      {formatDateTime(item.created_at)}
+                    </Typography.Text>
+                  </span>
+                </Button>
+              )}
+            />
+          )}
+        </div>
+      }
     >
-      <Badge count={unread} overflowCount={99} size="small">
-        <Button
-          shape="circle"
-          icon={<BellOutlined aria-hidden />}
-          aria-label={unread ? `Thông báo, ${unread} chưa đọc` : "Thông báo"}
-        />
-      </Badge>
+      <Button
+        type="text"
+        shape="circle"
+        aria-label={unread ? `Thông báo, ${unread} chưa đọc` : "Thông báo"}
+        icon={
+          <Badge count={unread} size="small" overflowCount={99}>
+            <BellOutlined aria-hidden />
+          </Badge>
+        }
+      />
     </Popover>
   );
 }

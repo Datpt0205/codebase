@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // so a member holding only the inbox's `approvals.read` must not be offered it
 // here either.
 let scopes: string[] = [];
+// Keycloak sign-in hands the menu a password action; dev mode hands it null.
+let changePassword: (() => void) | null = null;
 vi.mock("../../lib/auth/auth-context", () => ({
   useAuth: () => ({
     status: "ready",
@@ -14,12 +16,20 @@ vi.mock("../../lib/auth/auth-context", () => ({
     isPlatformOperator: false,
     logout: vi.fn(),
     hasScope: (scope: string) => scopes.includes(scope),
+    changePassword,
   }),
 }));
 
+// "Chữ ký thư" reads the caller's signature when its dialog opens.
+const mailSignature = vi.fn();
+vi.mock("../../lib/session", () => ({ apiClient: () => ({ mailSignature }) }));
+
 import { SessionChip } from "../session-chip";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  changePassword = null;
+});
 
 function openMenu(): void {
   render(<SessionChip />);
@@ -27,22 +37,58 @@ function openMenu(): void {
 }
 
 function auditLinkShown(): boolean {
-  return screen.queryByRole("link", { name: /Nhật ký kiểm toán/ }) !== null;
+  return screen.queryByRole("link", { name: /Nhật ký hoạt động/ }) !== null;
 }
 
 describe("session menu", () => {
-  it("does not offer the audit log to a member who reads only the inbox", () => {
+  it("does not offer the audit log to a member who reads only the inbox", async () => {
     scopes = ["approvals.read", "runs.read"];
     openMenu();
 
-    expect(screen.getByRole("menuitem", { name: /Đăng xuất/ })).toBeTruthy();
+    // The menu is open: sign-out is in it.
+    expect(await screen.findByText("Đăng xuất")).toBeTruthy();
     expect(auditLinkShown()).toBe(false);
   });
 
-  it("offers the audit log to a holder of audit.events", () => {
+  it("offers the audit log to a holder of audit.events", async () => {
     scopes = ["approvals.read", "runs.read", "audit.events"];
     openMenu();
 
+    expect(await screen.findByText("Đăng xuất")).toBeTruthy();
     expect(auditLinkShown()).toBe(true);
+  });
+
+  it("offers “Đổi mật khẩu” where the sign-in is Keycloak's, and it opens Keycloak's page", async () => {
+    scopes = [];
+    const opened = vi.fn();
+    changePassword = opened;
+    openMenu();
+
+    fireEvent.click(await screen.findByText("Đổi mật khẩu"));
+    expect(opened).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers “Chữ ký thư” to every member, and it opens the field", async () => {
+    scopes = [];
+    mailSignature.mockResolvedValue({
+      signature: "Lan",
+      appended: "\n\n-- \nLan",
+      max_length: 1000,
+    });
+    openMenu();
+
+    fireEvent.click(await screen.findByText("Chữ ký thư"));
+    const field = (await screen.findByRole("textbox", {
+      name: "Chữ ký thư",
+    })) as HTMLTextAreaElement;
+    expect(field.value).toBe("Lan");
+  });
+
+  it("has no password to change in dev mode", async () => {
+    scopes = [];
+    openMenu();
+
+    expect(await screen.findByText("Đăng xuất")).toBeTruthy();
+    expect(screen.queryByText("Đổi mật khẩu")).toBeNull();
   });
 });

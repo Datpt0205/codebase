@@ -26,6 +26,9 @@ networks:
   dw-sandbox:
     internal: true
   dw-edge: {}
+  # The malware scanner reads files a stranger sent: only the worker reaches it.
+  dw-scan:
+    internal: true
 
 volumes:
 
@@ -74,7 +77,7 @@ services:
     restart: unless-stopped
 
   qdrant:
-    image: qdrant/qdrant:v1.13.4
+    image: qdrant/qdrant:v1.20.1
     profiles: ["infra", "full"]
     volumes:
       - qdrant-data:/qdrant/storage
@@ -180,6 +183,11 @@ services:
     # step to maintain). A local dev without a proxy relies on KC_HTTP_ENABLED.
     command: ["start", "--import-realm", "--health-enabled=true"]
     environment:
+      # Read by the realm import (dw-realm.json, client dw-accounts). Required:
+      # an unset placeholder is imported as its own literal text (measured on
+      # 26.7.2), a secret anyone reading this repository knows, for a client
+      # that can reset every password in the realm.
+      DW_ACCOUNTS_CLIENT_SECRET: ${DW_API_ACCOUNTS_CLIENT_SECRET:?set DW_API_ACCOUNTS_CLIENT_SECRET (32+ random characters)}
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:?}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
       KC_DB: postgres
@@ -262,7 +270,6 @@ services:
       DW_API_OPENAI_STRUCTURED_MODE: ${DW_API_OPENAI_STRUCTURED_MODE:-json_schema}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
-      DW_TASK_CONNECTOR: ${DW_TASK_CONNECTOR:-mock}
       QDRANT_URL: http://qdrant:6333
       QDRANT_COLLECTION: ${QDRANT_COLLECTION:-dw_knowledge}
       REDIS_URL: redis://valkey:6379/0
@@ -285,12 +292,36 @@ services:
       DW_API_RERANK_API_KEY: ${DW_API_RERANK_API_KEY:-}
       DW_API_RERANK_MODEL: ${DW_API_RERANK_MODEL:-bge-reranker-v2-m3}
       DW_API_RERANK_TIMEOUT_SECONDS: ${DW_API_RERANK_TIMEOUT_SECONDS:-10}
-      DW_APPROVAL_REMINDER_SECONDS: ${DW_APPROVAL_REMINDER_SECONDS:-5}
       # Observability → Langfuse (OTLP). Empty = NullTelemetry (no export).
       LANGFUSE_ENABLED: ${LANGFUSE_ENABLED:-}
       LANGFUSE_HOST: ${LANGFUSE_HOST:-}
       LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
       LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      # The company this deployment serves (blank: the one bound on /platform).
+      DW_TENANT_ID: ${DW_TENANT_ID:-}
+      DW_WORKSPACE_ID: ${DW_WORKSPACE_ID:-}
+      # A model server of the deployment's own (profile `onprem`).
+      DW_ONPREM_MODEL_BASE_URL: ${DW_ONPREM_MODEL_BASE_URL:-}
+      DW_ONPREM_MODEL_API_KEY: ${DW_ONPREM_MODEL_API_KEY:-}
+      DW_ONPREM_MODEL_NAME: ${DW_ONPREM_MODEL_NAME:-}
+      DW_ONPREM_MODEL_SLOTS: ${DW_ONPREM_MODEL_SLOTS:-1}
+      DW_ONPREM_EMBEDDING_BASE_URL: ${DW_ONPREM_EMBEDDING_BASE_URL:-}
+      DW_DECISION_BASE_URL: ${DW_DECISION_BASE_URL:-}
+      DW_DECISION_API_KEY: ${DW_DECISION_API_KEY:-}
+      DW_DECISION_MODEL: ${DW_DECISION_MODEL:-nvidia-nemotron-3.5-decision-8b}
+      DW_API_OPENAI_STRICT_SCHEMA: ${DW_API_OPENAI_STRICT_SCHEMA:-false}
+      # The hosts an outbound call may name although they resolve to a private
+      # address (a model server in the same network), a JSON list.
+      DW_API_OUTBOUND_ALLOWED_HOSTS: ${DW_API_OUTBOUND_ALLOWED_HOSTS:-[]}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      # Web Push to a member's phone; off without a key.
+      DW_WEB_PUSH_ENABLED: ${DW_WEB_PUSH_ENABLED:-}
+      DW_WEB_PUSH_VAPID_PRIVATE_KEY: ${DW_WEB_PUSH_VAPID_PRIVATE_KEY:-}
+      DW_WEB_PUSH_SUBJECT: ${DW_WEB_PUSH_SUBJECT:-}
+      DW_PUBLIC_WEB_URL: ${DW_PUBLIC_WEB_URL:-}
+      # Accounts made from the portal (Keycloak's admin API); blank: off.
+      DW_API_ACCOUNTS_ADMIN_URL: http://keycloak:8080
+      DW_API_ACCOUNTS_CLIENT_SECRET: ${DW_API_ACCOUNTS_CLIENT_SECRET:?set DW_API_ACCOUNTS_CLIENT_SECRET (32+ random characters)}
     ports:
       - "127.0.0.1:${DW_API_HOST_PORT:-8000}:8000"
     networks: [dw-internal, dw-edge]
@@ -408,6 +439,31 @@ services:
     user: "1001:1001"
     restart: unless-stopped
 
+  clamav:
+    image: clamav/clamav:1.5.4@sha256:638d90201ee7ee6a82d249a2fc23b132e578673b5f1f2766852b127676ca1ef6
+    profiles: ["full", "scan"]
+    entrypoint: ["clamd", "--config-file=/etc/dw/clamd.conf"]
+    volumes:
+      - ./clamd.conf:/etc/dw/clamd.conf:ro
+    networks: [dw-scan]
+    user: "100:101"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:mode=1777,size=64m,nosuid,nodev,noexec
+    mem_limit: 1536m
+    pids_limit: 128
+    healthcheck:
+      test: ["CMD", "clamdscan", "--config-file=/etc/dw/clamd.conf", "--ping", "3"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      # Loading the signatures takes about a minute.
+      start_period: 180s
+    restart: unless-stopped
+
   worker:
     build:
       context: ../..
@@ -438,7 +494,34 @@ services:
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
-    networks: [dw-internal, dw-edge]
+      # The company this deployment serves (blank: the one bound on /platform).
+      DW_TENANT_ID: ${DW_TENANT_ID:-}
+      DW_WORKSPACE_ID: ${DW_WORKSPACE_ID:-}
+      # A model server of the deployment's own (profile `onprem`).
+      DW_ONPREM_MODEL_BASE_URL: ${DW_ONPREM_MODEL_BASE_URL:-}
+      DW_ONPREM_MODEL_API_KEY: ${DW_ONPREM_MODEL_API_KEY:-}
+      DW_ONPREM_MODEL_NAME: ${DW_ONPREM_MODEL_NAME:-}
+      DW_ONPREM_MODEL_SLOTS: ${DW_ONPREM_MODEL_SLOTS:-1}
+      DW_ONPREM_EMBEDDING_BASE_URL: ${DW_ONPREM_EMBEDDING_BASE_URL:-}
+      DW_DECISION_BASE_URL: ${DW_DECISION_BASE_URL:-}
+      DW_DECISION_API_KEY: ${DW_DECISION_API_KEY:-}
+      DW_DECISION_MODEL: ${DW_DECISION_MODEL:-nvidia-nemotron-3.5-decision-8b}
+      DW_API_OPENAI_STRICT_SCHEMA: ${DW_API_OPENAI_STRICT_SCHEMA:-false}
+      # The hosts an outbound call may name although they resolve to a private
+      # address (a model server in the same network), a JSON list.
+      DW_API_OUTBOUND_ALLOWED_HOSTS: ${DW_API_OUTBOUND_ALLOWED_HOSTS:-[]}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      # Web Push to a member's phone; off without a key.
+      DW_WEB_PUSH_ENABLED: ${DW_WEB_PUSH_ENABLED:-}
+      DW_WEB_PUSH_VAPID_PRIVATE_KEY: ${DW_WEB_PUSH_VAPID_PRIVATE_KEY:-}
+      DW_WEB_PUSH_SUBJECT: ${DW_WEB_PUSH_SUBJECT:-}
+      # Every uploaded file is scanned before anything opens it.
+      DW_MALWARE_SCAN: ${DW_MALWARE_SCAN:-clamd}
+      DW_CLAMD_HOST: clamav
+      # The folder mail arrives in, and the one it is sent from (blank: none).
+      DW_MAIL_DROP_DIR: ${DW_MAIL_DROP_DIR:-}
+      DW_OUTBOX_DIR: ${DW_OUTBOX_DIR:-}
+    networks: [dw-internal, dw-edge, dw-scan]
     depends_on:
       migrate:
         condition: service_completed_successfully

@@ -24,6 +24,7 @@ from uuid import UUID
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from dw_agent_runtime.model.images import ModelImage
 from dw_agent_runtime.registry import ConfigError
 from dw_kernel.errors import DomainError, NotFoundError
 from dw_kernel.overlay import TenantOverlay
@@ -82,6 +83,9 @@ class RenderedPrompt:
     system: str
     user: str
     checksum: str
+    # Sent beside ``user`` (`ModelRequest.images`), set by the gateway; only
+    # an adapter that sends images is handed a prompt carrying any.
+    images: tuple[ModelImage, ...] = ()
 
 
 @dataclass

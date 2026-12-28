@@ -15,8 +15,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC
 from typing import Any, cast
@@ -28,6 +29,7 @@ from dw_agent_runtime.adapters.checkpoint import SqlAlchemyCheckpointSaver
 from dw_agent_runtime.adapters.langchain_usage import LangchainUsageMeter
 from dw_agent_runtime.adapters.run_store import (
     TERMINAL_STATUSES,
+    RunRecord,
     RunStatus,
     SqlWorkerRunStore,
 )
@@ -37,22 +39,48 @@ from dw_agent_runtime.autonomy import AutonomyApprovalPolicy, lower_autonomy
 from dw_agent_runtime.context import access_context_from_run
 from dw_agent_runtime.contracts import RunContext, WorkerDefinition
 from dw_agent_runtime.model.budget import RunBudgetLedger
-from dw_agent_runtime.ports import RunAllowancePort
+from dw_agent_runtime.model.run_policy import RUN_HEARTBEAT_SECONDS
+from dw_agent_runtime.ports import RunAllowancePort, RunNotWaitingError
 from dw_agent_runtime.registry import GraphRegistry, WorkerRegistry
 from dw_kernel.errors import (
     ConflictError,
     InfrastructureError,
     NotFoundError,
+    PermissionDeniedError,
 )
 from dw_kernel.ids import TenantId, UserId, WorkspaceId
 from dw_kernel.ports import IdGenerator, UtcClock
-from dw_observability.metrics import DW_RUN_TOTAL
+from dw_observability.metrics import DW_NODE_FAILURE_TOTAL, DW_RUN_TOTAL
 from dw_observability.telemetry import NullTelemetry, TelemetryPort
+from dw_platform.application.authorization import ApprovalAudience
 from dw_platform.application.ports import PlatformUnitOfWorkFactory
 from dw_platform.domain.approval import ApprovalRequest
 from dw_platform.domain.audit import AuditEvent
 
 logger = logging.getLogger(__name__)
+
+# The note LangGraph (1.2.11, pregel/_retry.py) adds to an exception for each
+# task it propagates through, innermost first: the only place the library says
+# which node failed without a checkpoint read, which in a failure path may be
+# the very thing that failed. Pinned by test_node_failure_metric.py against the
+# real library, so a release that rewords it fails there, not silently here.
+_TASK_NOTE = re.compile(r"^During task with name '(?P<name>[^']+)' and id '")
+
+
+def failed_node(exc: BaseException) -> str | None:
+    """The worker graph's node a failure came out of, or None outside any node.
+
+    The outermost task, so a failure inside a subgraph (the agent's own model or
+    tools step) counts under the node that runs it: the label set stays the
+    worker graph's node list, which is small and fixed by code.
+    """
+    names = [
+        match["name"]
+        for note in getattr(exc, "__notes__", ())
+        if isinstance(note, str) and (match := _TASK_NOTE.match(note))
+    ]
+    return names[-1] if names else None
+
 
 # How long Stop waits for a cancelled run to record itself. Settling is one row
 # write and one audit row; past this the request answers and the reaper covers
@@ -80,6 +108,14 @@ def _publish(queue: asyncio.Queue[tuple[str, Any]], item: tuple[str, Any]) -> No
     queue.put_nowait(item)
 
 
+def _keep_awaiting() -> None:
+    """Let a cancelled task settle what it held. uncancel() first, or the very
+    next await is cancelled again and the row is left half-settled."""
+    current = asyncio.current_task()
+    if current is not None:
+        current.uncancel()
+
+
 def _jsonable(value: Any) -> Any:
     """Best-effort conversion of graph state to JSON-storable data."""
     if isinstance(value, dict):
@@ -89,6 +125,22 @@ def _jsonable(value: Any) -> Any:
     if isinstance(value, (str, int, float, bool)) or value is None:
         return value
     return str(value)
+
+
+def _state_of(snapshot: Any) -> dict[str, Any]:
+    """A checkpoint as `ainvoke` would have returned it: its values, and what
+    it is paused on."""
+    state = dict(snapshot.values)
+    if snapshot.interrupts:
+        state["__interrupt__"] = list(snapshot.interrupts)
+    return state
+
+
+def _pauses(interrupts: Sequence[Any]) -> list[dict[str, Any]]:
+    """What each distinct pause asks, as its approval keeps it."""
+    distinct = {getattr(item, "id", None) or id(item): item for item in interrupts}.values()
+    asked = [item.value if hasattr(item, "value") else item for item in distinct]
+    return [value if isinstance(value, dict) else {"value": _jsonable(value)} for value in asked]
 
 
 @dataclass
@@ -124,6 +176,9 @@ class LangGraphWorkflowRunner:
     # None keeps every wiring that predates this field valid, and a run without
     # it simply stays off the guard, as every run did before this existed.
     spend_store: SqlSpendGuardStore | None = None
+    # How often a run this process drives says it is alive, which is what the
+    # stale window is measured against.
+    heartbeat_seconds: float = RUN_HEARTBEAT_SECONDS
     _compiled: dict[tuple[str, str], Any] = field(default_factory=dict)
     # Holds a reference to every in-flight streamed run; without one the task is
     # garbage-collectable mid-run.
@@ -137,7 +192,7 @@ class LangGraphWorkflowRunner:
         run_context: RunContext,
         run_id: uuid.UUID,
         graph_version: str,
-        worker: WorkerDefinition | None = None,
+        worker: WorkerDefinition,
     ) -> dict[str, object]:
         """Safe identifiers only — never prompt/content payloads (section 21.2).
 
@@ -162,11 +217,10 @@ class LangGraphWorkflowRunner:
         }
         if run_context.subject_ref:
             attributes["dw.subject_ref"] = run_context.subject_ref
-        if worker is not None:
-            attributes["dw.prompt_bundle_version"] = worker.prompt_bundle_version
-            attributes["dw.toolset_version"] = worker.toolset_version
-            attributes["dw.policy_version"] = worker.policy_version
-            attributes["dw.model_profile"] = worker.default_model_profile
+        attributes["dw.prompt_bundle_version"] = worker.prompt_bundle_version
+        attributes["dw.toolset_version"] = worker.toolset_version
+        attributes["dw.policy_version"] = worker.policy_version
+        attributes["dw.model_profile"] = worker.default_model_profile
         return attributes
 
     def hosts(self, *, worker_id: str, worker_version: str, graph_version: str) -> bool:
@@ -224,6 +278,29 @@ class LangGraphWorkflowRunner:
         ) as callbacks:
             yield list(callbacks)
 
+    @contextlib.asynccontextmanager
+    async def _alive(self, run_context: RunContext, run_id: uuid.UUID) -> AsyncIterator[None]:
+        """Renew the run's `updated_at` for as long as the graph runs here, so
+        a row that stopped moving is a process that is gone. A beat that fails
+        is logged and tried again: the run goes on."""
+
+        async def beat() -> None:
+            while True:
+                await asyncio.sleep(self.heartbeat_seconds)
+                try:
+                    await self.run_store.touch(run_context, run_id)
+                except Exception:
+                    logger.warning(
+                        "a running run's heartbeat was not written", extra={"run_id": str(run_id)}
+                    )
+
+        beating = asyncio.create_task(beat())
+        try:
+            yield
+        finally:
+            beating.cancel()
+            await asyncio.gather(beating, return_exceptions=True)
+
     def _with_autonomy(self, run_context: RunContext, worker: WorkerDefinition) -> RunContext:
         """Resolve the level this run runs at — once, here, where the run begins.
 
@@ -242,6 +319,23 @@ class LangGraphWorkflowRunner:
                 "approval_policy_version": self.approval_policy.policy_version,
             }
         )
+
+    @staticmethod
+    def _require_channel(run_context: RunContext, worker: WorkerDefinition) -> None:
+        """Refuse a run from a channel its worker does not declare.
+
+        `supported_channels` is the worker's own statement of where it may be
+        started from; read here, where every run begins, so a declaration that
+        omits a channel is a refusal rather than decoration (failure-modes #1).
+        """
+        if run_context.channel not in worker.supported_channels:
+            raise PermissionDeniedError(
+                "this worker does not take runs from this channel",
+                details={
+                    "worker_id": worker.worker_id,
+                    "channel": run_context.channel,
+                },
+            )
 
     async def _require_allowance(self, run_context: RunContext) -> None:
         """Refuse a run the tenant's plan has no runs or spend left for today.
@@ -270,6 +364,7 @@ class LangGraphWorkflowRunner:
         input_payload: dict[str, Any],
     ) -> uuid.UUID:
         worker = self.worker_registry.resolve(run_context.worker_id, run_context.worker_version)
+        self._require_channel(run_context, worker.definition)
         run_context = self._with_autonomy(run_context, worker.definition)
         await self._require_allowance(run_context)
         graph = self._graph(worker.definition.worker_id, worker.definition.graph_version)
@@ -290,7 +385,10 @@ class LangGraphWorkflowRunner:
         )
         with self.telemetry.span("dw.run.start", attributes):
             try:
-                async with self._metered(run_context, worker.definition) as callbacks:
+                async with (
+                    self._alive(run_context, run_context.run_id),
+                    self._metered(run_context, worker.definition) as callbacks,
+                ):
                     state = await graph.ainvoke(
                         input_payload,
                         self._config(
@@ -301,6 +399,11 @@ class LangGraphWorkflowRunner:
                         ),
                         context=run_context,
                     )
+            except asyncio.CancelledError as exc:
+                # A worker told to stop cancels its lanes: without this the
+                # row stayed `running` over a process that is gone.
+                await self._cancelled(run_context, run_context.run_id, exc)
+                raise
             except Exception as exc:
                 await self._fail(run_context, run_context.run_id, exc)
                 raise
@@ -325,6 +428,7 @@ class LangGraphWorkflowRunner:
         Use ``drain`` to wait for runs whose reader left before shutting down.
         """
         worker = self.worker_registry.resolve(run_context.worker_id, run_context.worker_version)
+        self._require_channel(run_context, worker.definition)
         run_context = self._with_autonomy(run_context, worker.definition)
         await self._require_allowance(run_context)
         graph = self._graph(worker.definition.worker_id, worker.definition.graph_version)
@@ -348,7 +452,10 @@ class LangGraphWorkflowRunner:
                     run_context, run_context.run_id, worker.definition.recursion_limit
                 ),
                 attributes=self._span_attributes(
-                    run_context, run_context.run_id, worker.definition.graph_version
+                    run_context,
+                    run_context.run_id,
+                    worker.definition.graph_version,
+                    worker.definition,
                 ),
                 queue=queue,
             )
@@ -417,7 +524,10 @@ class LangGraphWorkflowRunner:
     ) -> None:
         try:
             with self.telemetry.span("dw.run.start", attributes):
-                async with self._metered(run_context, worker) as callbacks:
+                async with (
+                    self._alive(run_context, run_context.run_id),
+                    self._metered(run_context, worker) as callbacks,
+                ):
                     run_config = {**config, "callbacks": callbacks} if callbacks else config
                     async for chunk in graph.astream(
                         input_payload,
@@ -433,22 +543,9 @@ class LangGraphWorkflowRunner:
             # A CancelledError is a BaseException, so the handler below never saw
             # it: shutdown left the row at `running` while the reader was told
             # the stream had finished.
-            #
-            # uncancel() first, or the very next await here is cancelled again
-            # and the run is left half-settled with its reader still waiting on
-            # a queue nothing will ever be put into. The reader is told either
-            # way, hence the finally.
-            current = asyncio.current_task()
-            if current is not None:
-                current.uncancel()
+            # The reader is told either way, hence the finally.
             try:
-                await self._fail(
-                    run_context,
-                    run_context.run_id,
-                    exc,
-                    status=RunStatus.CANCELLED,
-                    event="run.cancelled",
-                )
+                await self._cancelled(run_context, run_context.run_id, exc)
             finally:
                 _publish(queue, ("error", exc))
             raise
@@ -507,7 +604,7 @@ class LangGraphWorkflowRunner:
     ) -> None:
         record = await self.run_store.get(run_context, run_id)
         if record.status is not RunStatus.WAITING_APPROVAL:
-            raise ConflictError(
+            raise RunNotWaitingError(
                 "run is not waiting for approval",
                 details={"run_id": str(run_id), "status": record.status.value},
             )
@@ -528,24 +625,104 @@ class LangGraphWorkflowRunner:
         graph = self._graph(record.worker_id, record.graph_version)
         worker = self.worker_registry.resolve(record.worker_id, record.worker_version)
 
-        await self._audit(run_context, "run.resumed", str(run_id))
-        attributes = self._span_attributes(
-            run_context, run_id, record.graph_version, worker.definition
-        )
+        # The read above chose the graph; this takes the run. The API and the
+        # worker's lane may both be here with one decision, and applying it
+        # twice is what the claim exists to refuse.
+        attempt = await self.run_store.claim_resume(run_context, run_id)
+        if attempt is None:
+            raise RunNotWaitingError(
+                "run is not waiting for approval", details={"run_id": str(run_id)}
+            )
+        try:
+            await self._resume_claimed(
+                run_context, run_id, record, worker.definition, graph, resume_payload, attempt
+            )
+        except asyncio.CancelledError:
+            # The process is stopping. The decision is recorded and must not
+            # be lost with it: the run waits again, for the worker's lane.
+            _keep_awaiting()
+            await self.run_store.release_resume(run_context, run_id, attempt=attempt)
+            raise
+
+    async def _resume_claimed(
+        self,
+        run_context: RunContext,
+        run_id: uuid.UUID,
+        record: RunRecord,
+        worker: WorkerDefinition,
+        graph: Any,
+        resume_payload: dict[str, Any],
+        attempt: int,
+    ) -> None:
+        try:
+            await self._audit(run_context, "run.resumed", str(run_id))
+        except Exception:
+            # Nothing ran yet, so the decision is given back rather than spent.
+            await self.run_store.release_resume(run_context, run_id, attempt=attempt)
+            raise
+        attributes = self._span_attributes(run_context, run_id, record.graph_version, worker)
         with self.telemetry.span("dw.run.resume", attributes):
             try:
-                async with self._metered(run_context, worker.definition) as callbacks:
-                    state = await graph.ainvoke(
-                        Command(resume=resume_payload),
-                        self._config(
-                            run_context, run_id, worker.definition.recursion_limit, callbacks
-                        ),
-                        context=run_context,
-                    )
+                async with (
+                    self._alive(run_context, run_id),
+                    self._metered(run_context, worker) as callbacks,
+                ):
+                    config = self._config(run_context, run_id, worker.recursion_limit, callbacks)
+                    answer: Command[Any] = Command(resume=resume_payload)
+                    if attempt == 1 or await self._still_asks(run_context, record, graph, config):
+                        state = await graph.ainvoke(answer, config, context=run_context)
+                    else:
+                        state = await self._carry_on(run_context, graph, config)
             except Exception as exc:
                 await self._fail(run_context, run_id, exc)
                 raise
         await self._handle_outcome(run_context, run_id, state)
+
+    async def _still_asks(
+        self, run_context: RunContext, record: RunRecord, graph: Any, config: dict[str, Any]
+    ) -> bool:
+        """Whether the checkpoint is still paused on the approval that was
+        decided. Asked only of a resume an earlier process did not finish: it
+        may have got past the pause, and even to another one, which must not
+        be answered with this decision."""
+        snapshot = await graph.aget_state(config)
+        asked = _pauses(snapshot.interrupts)
+        if len(asked) != 1 or record.approval_request_id is None:
+            return False
+        context = access_context_from_run(run_context)
+        async with self.uow_factory(context) as uow:
+            # The run's requester, who always sees their own request.
+            request = await uow.approvals.get(
+                record.approval_request_id,
+                workspace_id=run_context.workspace_id,
+                audience=ApprovalAudience(context=context, holds_decide=False),
+            )
+        return request is not None and request.payload == _jsonable(asked[0])
+
+    async def _carry_on(
+        self, run_context: RunContext, graph: Any, config: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Finish a run whose decision an earlier process already applied:
+        from its checkpoint, with nothing new to say to it."""
+        snapshot = await graph.aget_state(config)
+        if snapshot.interrupts or not snapshot.next:
+            return _state_of(snapshot)
+        state: dict[str, Any] = await graph.ainvoke(None, config, context=run_context)
+        return state
+
+    async def withdraw(self, *, run_context: RunContext, run_id: uuid.UUID) -> None:
+        record = await self.run_store.get(run_context, run_id)
+        if record.status is not RunStatus.WAITING_APPROVAL:
+            raise ConflictError(
+                "run is not waiting for approval",
+                details={"run_id": str(run_id), "status": record.status.value},
+            )
+        await self.run_store.set_status(run_context, run_id, RunStatus.CANCELLED)
+        await self._audit(run_context, "run.withdrawn", str(run_id))
+        self.telemetry.add_metric(
+            DW_RUN_TOTAL, 1, {"worker": run_context.worker_id, "status": "cancelled"}
+        )
+        self.budget.forget(run_id)
 
     async def _settle_stream(
         self, run_context: RunContext, graph: Any, config: dict[str, Any]
@@ -554,11 +731,32 @@ class LangGraphWorkflowRunner:
         record = await self.run_store.get(run_context, run_context.run_id)
         if record.status in TERMINAL_STATUSES:
             return
-        snapshot = await graph.aget_state(config)
-        state = dict(snapshot.values)
-        if snapshot.interrupts:
-            state["__interrupt__"] = list(snapshot.interrupts)
+        state = _state_of(await graph.aget_state(config))
         await self._handle_outcome(run_context, run_context.run_id, state)
+
+    def _count_failed_node(self, run_context: RunContext, exc: BaseException) -> None:
+        """`dw_node_failure_total` for the worker-graph node a failure came out of.
+
+        Nothing for a failure outside any node (settling, metering): no node to
+        name, and `dw_run_total` counts the run either way.
+        """
+        node = failed_node(exc)
+        if node is not None:
+            self.telemetry.add_metric(
+                DW_NODE_FAILURE_TOTAL,
+                1,
+                {"worker": run_context.worker_id, "node": node, "error_type": type(exc).__name__},
+            )
+
+    async def _cancelled(
+        self, run_context: RunContext, run_id: uuid.UUID, exc: BaseException
+    ) -> None:
+        """Record a run whose task was cancelled: a stop pressed, or the
+        process shutting down."""
+        _keep_awaiting()
+        await self._fail(
+            run_context, run_id, exc, status=RunStatus.CANCELLED, event="run.cancelled"
+        )
 
     async def _fail(
         self,
@@ -581,16 +779,19 @@ class LangGraphWorkflowRunner:
             DW_RUN_TOTAL, 1, {"worker": run_context.worker_id, "status": status.value}
         )
         self.budget.forget(run_id)
+        # Last, once the run is settled: a telemetry sink that raises must not
+        # leave the row at `running`. One site for start, stream and resume; a
+        # cancellation is not a node failing.
+        if status is RunStatus.FAILED:
+            self._count_failed_node(run_context, exc)
 
     async def _handle_outcome(
         self, run_context: RunContext, run_id: uuid.UUID, state: dict[str, Any]
     ) -> None:
         interrupts = state.get("__interrupt__") if isinstance(state, dict) else None
         if interrupts:
-            distinct = list(
-                {getattr(item, "id", None) or id(item): item for item in interrupts}.values()
-            )
-            if len(distinct) > 1:
+            asked = _pauses(interrupts)
+            if len(asked) > 1:
                 # One run row holds one approval, and resume carries no interrupt
                 # id - so a second pause would get no card and could take the
                 # first one's decision. `OneApprovalPerStepMiddleware` prevents
@@ -601,21 +802,17 @@ class LangGraphWorkflowRunner:
                     run_id,
                     ConflictError(
                         "a step paused on more than one approval",
-                        details={"pauses": len(distinct)},
+                        details={"pauses": len(asked)},
                     ),
                 )
                 return
-            first = distinct[0]
-            payload = first.value if hasattr(first, "value") else first
-            if not isinstance(payload, dict):
-                payload = {"value": _jsonable(payload)}
             try:
-                approval_id = await self._create_approval(run_context, run_id, payload)
+                approval_id = await self._create_approval(run_context, run_id, asked[0])
             except Exception:
                 # The pause could not be recorded (a malformed `required_scope`
-                # refused by its CHECK, ADR 0004). `start` and `resume` call this
-                # outside their own failure handling, so without this the row
-                # stayed `running` over a checkpoint no request points at. Ended
+                # refused by its CHECK, ADR 0004-approval-decider-stamped-as-required-scope).
+                # `start` and `resume` call this outside their own failure handling, so without this
+                # the row stayed `running` over a checkpoint no request points at. Ended
                 # as failed, visibly, like the double pause above. The driver's
                 # text (SQL, constraint name) stays in the server log: the run's
                 # `error` is returned as is by `GET /runs/{id}`.
@@ -671,9 +868,9 @@ class LangGraphWorkflowRunner:
         travel nested under `payload["payload"]` (`_ask_human`), so no model can
         set a top-level key such as `required_scope`.
 
-        `required_scope` (ADR 0004) is passed through exactly as the node wrote
-        it, neither coerced nor dropped: its shape has one owner, the CHECK on
-        the column, and a malformed or non-string value fails this INSERT so the
+        `required_scope` (ADR 0004-approval-decider-stamped-as-required-scope) is passed through
+        exactly as the node wrote it, neither coerced nor dropped: its shape has one owner, the
+        CHECK on the column, and a malformed or non-string value fails this INSERT so the
         run ends failed instead of raising a request nobody could rightly decide.
         """
         approval = ApprovalRequest(

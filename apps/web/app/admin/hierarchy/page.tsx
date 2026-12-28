@@ -1,14 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { Alert, Card, Flex, Select, Spin, Typography, theme } from "antd";
 import { ApartmentOutlined } from "@ant-design/icons";
 import type { HierarchyMember } from "@dw/contracts";
 import { PageHeader, RegionState } from "@dw/ui";
+import { LoadError } from "../../../components/load-error";
 import { apiClient } from "../../../lib/session";
 import { useAuth } from "../../../lib/auth/auth-context";
 import { errorMessage as errorText } from "../../../lib/error-message";
 import { roleLabels } from "../../../lib/nav/roles";
+import { useLoaded } from "../../../lib/use-loaded";
 
 export default function HierarchyPage() {
   const { hasScope } = useAuth();
@@ -24,24 +26,17 @@ export default function HierarchyPage() {
   return <HierarchyManager />;
 }
 
+const readHierarchy = () => apiClient().listHierarchy();
+
 function HierarchyManager() {
-  const [members, setMembers] = useState<HierarchyMember[] | null>(null);
+  const {
+    data: members,
+    error: loadError,
+    reload: refresh,
+  } = useLoaded(readHierarchy);
+  // What a change of manager was refused with.
   const [error, setError] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
-
-  const refresh = useCallback(async () => {
-    setError(null);
-    try {
-      setMembers(await apiClient().listHierarchy());
-    } catch (e) {
-      setMembers([]);
-      setError(errorText(e));
-    }
-  }, []);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
 
   const setManager = useCallback(
     async (userId: string, managerUserId: string | null) => {
@@ -64,7 +59,7 @@ function HierarchyManager() {
       <PageHeader
         icon={<ApartmentOutlined />}
         title="Tuyến báo cáo"
-        subtitle="Ai báo cáo cho ai trong workspace. Đổi ô “Báo cáo cho” để đặt người quản lý của một người."
+        subtitle="Ai báo cáo cho ai trong không gian làm việc. Đổi ô “Báo cáo cho” để đặt người quản lý của một người."
       />
       <Flex vertical gap="middle">
         {error && <Alert type="error" showIcon title={error} />}
@@ -72,14 +67,21 @@ function HierarchyManager() {
           <Typography.Paragraph type="secondary">
             Người không có quản lý đứng ở gốc; người báo cáo thụt vào bên dưới.
           </Typography.Paragraph>
+          {loadError != null && (
+            <LoadError
+              error={loadError}
+              onRetry={() => void refresh()}
+              compact
+            />
+          )}
           {members === null ? (
-            <RegionState kind="loading" compact />
+            loadError == null && <RegionState kind="loading" compact />
           ) : members.length === 0 ? (
             <RegionState
               kind="empty"
               compact
               title="Chưa có thành viên"
-              description="Workspace này chưa có ai để xếp tuyến báo cáo."
+              description="Không gian làm việc này chưa có ai để xếp tuyến báo cáo."
             />
           ) : (
             <HierarchyTree

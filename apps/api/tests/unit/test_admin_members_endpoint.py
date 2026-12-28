@@ -5,6 +5,7 @@ authorization and shaping are exercised end to end; only the database is faked.
 """
 
 import uuid
+from collections.abc import Callable
 
 import httpx
 import pytest
@@ -22,6 +23,7 @@ from dw_platform.application.entitlement import DEFAULT_PLANS, PlanEntitlementSe
 from dw_platform.application.identity import DbAccessContextFactory, MembershipAccess
 from dw_platform.application.membership_admin import (
     GrantMembershipHandler,
+    HeldMembership,
     RevokeMembershipHandler,
     UserRef,
 )
@@ -34,11 +36,14 @@ TENANT = uuid.uuid4()
 WORKSPACE = uuid.uuid4()
 PRINCIPAL = uuid.uuid4()
 TARGET = uuid.uuid4()
+ADMIN = uuid.uuid4()  # holds org_admin in the workspace
+SERVICE = uuid.uuid4()  # a `service|` account an automated lane acts as
 
 
 class FakeMembershipLookup:
-    def __init__(self, scopes: frozenset[str]) -> None:
+    def __init__(self, scopes: frozenset[str], roles: frozenset[str]) -> None:
         self._scopes = scopes
+        self._roles = roles
 
     async def find_access(
         self, subject: str, issuer: str, tenant_id: uuid.UUID, workspace_id: uuid.UUID
@@ -49,7 +54,7 @@ class FakeMembershipLookup:
             tenant_id=tenant_id,
             workspace_id=workspace_id,
             principal_id=PRINCIPAL,
-            roles=frozenset({"org_admin"}),
+            roles=self._roles,
             scopes=self._scopes,
             groups=frozenset(),
             clearance="internal",
@@ -66,19 +71,56 @@ class FakeRepo:
         self.revoked: tuple[uuid.UUID, uuid.UUID] | None = None
 
     async def find_user_by_email(self, email: str) -> UserRef | None:
-        if email == "newhire@fpt.com":
+        if email == "newhire@example.com":
             return UserRef(user_id=TARGET, email=email, display_name="New Hire")
+        if email == "colleague-admin@example.com":
+            return UserRef(user_id=ADMIN, email=email, display_name="Colleague Admin")
         return None
 
-    async def known_roles(self, role_keys: frozenset[str]) -> frozenset[str]:
-        return role_keys & {"sales", "am", "manager", "org_admin"}
+    async def role_catalog(self) -> dict[str, frozenset[str]]:
+        # The business roles carry no scope here; "org_admin" carries a platform.* one.
+        return {
+            "sales": frozenset(),
+            "am": frozenset(),
+            "manager": frozenset(),
+            "org_admin": frozenset({"platform.members.write"}),
+        }
 
     async def scopes_for_roles(self, role_keys: frozenset[str]) -> frozenset[str]:
-        # "sales" carries only business scopes; "org_admin" carries a platform.* one.
         return frozenset({"platform.members.write"}) if "org_admin" in role_keys else frozenset()
 
-    async def grant(self, context: AccessContext, *, audit: AuditEvent, **kw: object) -> None:
-        self.granted = {**kw, "tenant": context.tenant_id}
+    async def grant(
+        self,
+        context: AccessContext,
+        *,
+        user_id: uuid.UUID,
+        workspace_id: uuid.UUID,
+        plan: Callable[[HeldMembership | None], frozenset[str]],
+        department: str,
+        audit: Callable[[frozenset[str]], AuditEvent],
+    ) -> None:
+        # As the SQL one does: the plan meets what the member holds here.
+        role_keys = plan(await self.held(context, user_id=user_id, workspace_id=workspace_id))
+        audit(role_keys)
+        self.granted = {
+            "user_id": user_id,
+            "workspace_id": workspace_id,
+            "role_keys": role_keys,
+            "department": department,
+            "tenant": context.tenant_id,
+        }
+
+    async def held(
+        self, context: AccessContext, *, user_id: uuid.UUID, workspace_id: uuid.UUID
+    ) -> HeldMembership | None:
+        # As the SQL one reads: what the member holds here, or nothing.
+        members = {
+            TARGET: HeldMembership(frozenset({"sales"}), service=False),
+            ADMIN: HeldMembership(frozenset({"org_admin"}), service=False),
+            SERVICE: HeldMembership(frozenset({"sales"}), service=True),
+            PRINCIPAL: HeldMembership(frozenset({"org_admin"}), service=False),
+        }
+        return members.get(user_id) if workspace_id == WORKSPACE else None
 
     async def revoke(
         self,
@@ -92,7 +134,11 @@ class FakeRepo:
         return True
 
 
-def make_container(repo: FakeRepo, scopes: frozenset[str]) -> ApiContainer:
+def make_container(
+    repo: FakeRepo,
+    scopes: frozenset[str],
+    roles: frozenset[str] = frozenset({"org_admin"}),
+) -> ApiContainer:
     async def ok_probe() -> CheckState:
         return "ok"
 
@@ -103,7 +149,7 @@ def make_container(repo: FakeRepo, scopes: frozenset[str]) -> ApiContainer:
         engine=None,
         health_service=HealthService(probes={"database": ok_probe}),
         token_verifier=DevTokenVerifier(SECRET),
-        access_context_factory=DbAccessContextFactory(FakeMembershipLookup(scopes)),
+        access_context_factory=DbAccessContextFactory(FakeMembershipLookup(scopes, roles)),
         identity_bootstrap=None,
         uow_factory=None,
         authorization=authz,
@@ -114,7 +160,7 @@ def make_container(repo: FakeRepo, scopes: frozenset[str]) -> ApiContainer:
 
 
 def headers() -> dict[str, str]:
-    token = DevTokenVerifier(SECRET).issue("dev|admin", email="admin@fpt.com")
+    token = DevTokenVerifier(SECRET).issue("dev|admin", email="admin@example.com")
     return {
         "Authorization": f"Bearer {token}",
         "X-Tenant-Id": str(TENANT),
@@ -143,7 +189,7 @@ async def _delete(container: ApiContainer, user_id: uuid.UUID) -> httpx.Response
 async def test_grant_creates_a_membership() -> None:
     repo = FakeRepo()
     body = {
-        "email": "newhire@fpt.com",
+        "email": "newhire@example.com",
         "workspace_id": str(WORKSPACE),
         "role_keys": ["sales"],
     }
@@ -158,7 +204,7 @@ async def test_grant_creates_a_membership() -> None:
 
 async def test_grant_denied_without_the_scope() -> None:
     repo = FakeRepo()
-    body = {"email": "newhire@fpt.com", "workspace_id": str(WORKSPACE), "role_keys": ["sales"]}
+    body = {"email": "newhire@example.com", "workspace_id": str(WORKSPACE), "role_keys": ["sales"]}
     response = await _post(make_container(repo, frozenset()), body)
 
     assert response.status_code == 403
@@ -167,11 +213,32 @@ async def test_grant_denied_without_the_scope() -> None:
 
 async def test_grant_of_an_administrative_role_is_refused() -> None:
     repo = FakeRepo()
-    body = {"email": "newhire@fpt.com", "workspace_id": str(WORKSPACE), "role_keys": ["org_admin"]}
+    body = {
+        "email": "newhire@example.com",
+        "workspace_id": str(WORKSPACE),
+        "role_keys": ["org_admin"],
+    }
     response = await _post(make_container(repo, frozenset({"platform.members.write"})), body)
 
     assert response.status_code == 403  # only a platform admin may grant it
     assert repo.granted is None
+
+
+async def test_an_org_admin_gives_another_admin_a_work_role_and_the_admin_role_stays() -> None:
+    """2026-12-01: the members screen re-states the held org_admin with the
+    work role; that is not an escalation, and leaving it out drops nothing."""
+    for asked in (["org_admin", "sales"], ["sales"]):
+        repo = FakeRepo()
+        body = {
+            "email": "colleague-admin@example.com",
+            "workspace_id": str(WORKSPACE),
+            "role_keys": asked,
+        }
+        response = await _post(make_container(repo, frozenset({"platform.members.write"})), body)
+
+        assert response.status_code == 201, response.text
+        assert repo.granted is not None
+        assert repo.granted["role_keys"] == frozenset({"org_admin", "sales"})
 
 
 async def test_revoke_removes_a_membership() -> None:
@@ -180,3 +247,46 @@ async def test_revoke_removes_a_membership() -> None:
 
     assert response.status_code == 204
     assert repo.revoked == (TARGET, WORKSPACE)
+
+
+# The revoke rail: the grant's escalation rail, mirrored. Each is
+# refused at the handler, where the membership is removed, whatever the page
+# offered.
+WRITE = frozenset({"platform.members.write"})
+
+
+@pytest.mark.parametrize(
+    ("target", "rule"),
+    [
+        (PRINCIPAL, "revoke_self"),
+        (ADMIN, "revoke_administrator"),
+        (SERVICE, "revoke_service_account"),
+    ],
+)
+async def test_an_org_admin_removes_no_admin_no_service_account_and_not_themselves(
+    target: uuid.UUID, rule: str
+) -> None:
+    repo = FakeRepo()
+    response = await _delete(make_container(repo, WRITE), target)
+
+    assert response.status_code == 403, response.text
+    assert response.json()["details"]["rule"] == rule
+    assert repo.revoked is None
+
+
+async def test_a_platform_admin_removes_an_admin_and_a_service_account() -> None:
+    for target in (ADMIN, SERVICE):
+        repo = FakeRepo()
+        container = make_container(repo, WRITE, frozenset({"platform_admin"}))
+        response = await _delete(container, target)
+
+        assert response.status_code == 204, response.text
+        assert repo.revoked == (target, WORKSPACE)
+
+
+async def test_revoking_no_membership_is_not_found() -> None:
+    repo = FakeRepo()
+    response = await _delete(make_container(repo, WRITE), uuid.uuid4())
+
+    assert response.status_code == 404
+    assert repo.revoked is None

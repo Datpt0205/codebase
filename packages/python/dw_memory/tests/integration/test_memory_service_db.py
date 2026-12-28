@@ -31,12 +31,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from dw_kernel.errors import DomainError
+from dw_kernel.pagination import PageQuery, PageRequest
 from dw_kernel.ports import SystemClock, Uuid4Generator
 from dw_knowledge.adapters.evidence_store import SqlEvidenceStore
 from dw_knowledge.contracts import EvidenceRef
 from dw_memory import tables
 from dw_memory.adapters.qdrant_ranker import QdrantMemoryRanker
-from dw_memory.contracts import MemoryType, WriteDecision
+from dw_memory.contracts import MemoryItem, MemoryType, WriteDecision
 from dw_memory.policy import MemoryCandidate, MemoryWritePolicy
 from dw_memory.service import MemoryService
 from dw_platform.application.access_context import AccessContext
@@ -545,32 +546,23 @@ async def test_another_tenants_global_document_cannot_be_cited(
     assert await _counts(session_factory) == before
 
 
-async def test_a_document_labelled_off_the_ladder_is_refused_not_ranked(
-    service: tuple[MemoryService, async_sessionmaker[AsyncSession]],
-    seeded: Seeded,
+async def test_a_document_labelled_off_the_ladder_never_exists_to_be_ranked(
     urls: RuntimeUrls,
 ) -> None:
-    """`knowledge.documents.classification` has no CHECK yet. Ranking `public`
-    would be a guess about who may recall the memory built on it."""
-    memory_service, session_factory = service
+    """Ranking `public` would be a guess about who may recall the memory built
+    on it. `knowledge.documents.classification` holds the ladder (CHECK,
+    0d8f03566652), so such a document is refused where it would be written;
+    `classification_rank` still raises for one behind it (dw_knowledge's
+    `test_knowledge_contracts.py`)."""
     engine = create_async_engine(urls.migrator, poolclass=NullPool)
     try:
-        async with engine.begin() as conn:
-            odd = await _seed_document(
-                conn, workspace=WORKSPACE, content=b"Nhan la.", classification="public"
-            )
+        with pytest.raises(sa.exc.IntegrityError, match="ck_documents_classification"):
+            async with engine.begin() as conn:
+                await _seed_document(
+                    conn, workspace=WORKSPACE, content=b"Nhan la.", classification="public"
+                )
     finally:
         await engine.dispose()
-    before = await _counts(session_factory)
-
-    with pytest.raises(DomainError, match="unknown classification"):
-        await memory_service.propose(
-            candidate(seeded, provenance_refs=corroborated(seeded, cite(odd))),
-            make_context(),
-            created_by_run_id=seeded.run_id,
-        )
-
-    assert await _counts(session_factory) == before
 
 
 # ------------------------------------------------------- policy, and audit --
@@ -801,6 +793,27 @@ async def test_recall_will_not_hand_a_run_material_above_its_clearance(
         )
         == 1
     )
+
+
+async def test_the_list_shows_nothing_above_the_readers_clearance(
+    service: tuple[MemoryService, async_sessionmaker[AsyncSession]], seeded: Seeded
+) -> None:
+    """The page is a second door to the facts ``recall`` refuses a run."""
+    svc, _ = service
+    context = make_context()
+    subject = a_subject()
+    await _remember(
+        svc, seeded, context=context, subject_refs=(subject,), classification="confidential"
+    )
+
+    async def listed(reader: AccessContext) -> list[MemoryItem]:
+        page = await svc.list_items(
+            reader, PageRequest(limit=100, after=None, query=PageQuery(key="t", filters={}))
+        )
+        return [item for item in page.items if subject in item.subject_refs]
+
+    assert await listed(context) == []
+    assert len(await listed(context.model_copy(update={"clearance": "confidential"}))) == 1
 
 
 async def test_recall_skips_a_fact_whose_validity_window_has_not_opened(

@@ -11,7 +11,8 @@ defaulted: a reader that forgets it does not type-check.
 
 Approval reads also take the caller's `ApprovalAudience` and filter by it in
 the query (`visible_to`): a stamped request is absent to whoever may neither
-decide it nor asked for it (ADR 0004, amendment 2026-10-07).
+decide it nor asked for it (ADR 0004-approval-decider-stamped-as-required-scope, amendment
+2026-10-07).
 """
 
 from __future__ import annotations
@@ -34,9 +35,14 @@ from dw_platform.domain.approval import (
     ApprovalDecision,
     ApprovalRequest,
     ApprovalStatus,
+    DecisionOutcome,
 )
-from dw_platform.domain.audit import AuditEvent
-from dw_platform.domain.feedback import Feedback, FeedbackAttachment
+from dw_platform.domain.audit import (
+    SUPPORT_GRANT_DETAIL,
+    AuditActorKind,
+    AuditEntry,
+    AuditEvent,
+)
 from dw_platform.domain.outbox import OutboxEvent
 
 
@@ -51,6 +57,7 @@ def _approval_from_row(row: Row[tuple]) -> ApprovalRequest:  # type: ignore[type
         payload=dict(row.payload),
         run_id=row.run_id,
         required_scope=row.required_scope,
+        nominee_id=row.nominee_id,
         status=ApprovalStatus(row.status),
         created_at=row.created_at,
         decided_at=row.decided_at,
@@ -81,6 +88,12 @@ def _approval_position(request: ApprovalRequest) -> CursorPosition:
     # — the column default fills it — and this only ever sees rows read back.
     assert request.created_at is not None
     return CursorPosition(sort_value=request.created_at, tiebreaker=request.id)
+
+
+def _decision_position(request: ApprovalRequest) -> CursorPosition:
+    # ``list_decided`` reads only rows that carry one.
+    assert request.decided_at is not None
+    return CursorPosition(sort_value=request.decided_at, tiebreaker=request.id)
 
 
 def outbox_from_row(row: Row[tuple]) -> OutboxEvent:  # type: ignore[type-arg]
@@ -121,7 +134,8 @@ class SqlApprovalRepository:
                 payload=request.payload,
                 run_id=request.run_id,
                 # Written here and nowhere else: `save` records a decision and
-                # must never move who was allowed to make it (ADR 0004).
+                # must never move who was allowed to make it
+                # (ADR 0004-approval-decider-stamped-as-required-scope).
                 required_scope=request.required_scope,
                 status=request.status.value,
                 version=request.version,
@@ -159,7 +173,27 @@ class SqlApprovalRepository:
         assert isinstance(result, CursorResult)
         if result.rowcount != 1:
             raise ConflictError(
-                "approval request was modified concurrently",
+                "Yêu cầu duyệt vừa được người khác thay đổi. Tải lại trang rồi thử lại.",
+                details={"request_id": str(request.id)},
+            )
+
+    async def nominate(self, request: ApprovalRequest) -> None:
+        """Write whose turn it is, and nothing else: only while the request is
+        still pending in its own workspace, so a decision that landed first
+        wins and this one is refused."""
+        result = await self.session.execute(
+            sa.update(tables.approval_requests)
+            .where(
+                tables.approval_requests.c.id == request.id,
+                tables.approval_requests.c.workspace_id == request.workspace_id.value,
+                tables.approval_requests.c.status == ApprovalStatus.PENDING.value,
+            )
+            .values(nominee_id=request.nominee_id)
+        )
+        assert isinstance(result, CursorResult)
+        if result.rowcount != 1:
+            raise ConflictError(
+                "Yêu cầu này đã có người quyết định rồi. Tải lại trang để xem kết quả.",
                 details={"request_id": str(request.id)},
             )
 
@@ -191,6 +225,60 @@ class SqlApprovalRepository:
             position_of=_approval_position,
         )
 
+    async def list_decided(
+        self, request: PageRequest, *, workspace_id: uuid.UUID, audience: ApprovalAudience
+    ) -> Page[ApprovalRequest]:
+        requests = tables.approval_requests.c
+        result = await self.session.execute(
+            sa.select(tables.approval_requests)
+            .where(
+                requests.workspace_id == workspace_id,
+                requests.decided_at.is_not(None),
+                visible_to(audience),
+                after_position(requests.decided_at, requests.id, request.after),
+            )
+            .order_by(*newest_first(requests.decided_at, requests.id))
+            .limit(request.fetch_limit)
+        )
+        return build_page(
+            [_approval_from_row(row) for row in result],
+            request=request,
+            position_of=_decision_position,
+        )
+
+    async def latest_decision(
+        self, request_id: uuid.UUID, *, workspace_id: uuid.UUID, audience: ApprovalAudience
+    ) -> ApprovalDecision | None:
+        """The last decision on a request ``audience`` may see (`get`'s rule)."""
+        decisions, requests = tables.approval_decisions, tables.approval_requests
+        row = (
+            await self.session.execute(
+                sa.select(decisions)
+                .join(requests, requests.c.id == decisions.c.request_id)
+                .where(
+                    decisions.c.request_id == request_id,
+                    requests.c.workspace_id == workspace_id,
+                    visible_to(audience),
+                )
+                .order_by(decisions.c.decided_at.desc(), decisions.c.id.desc())
+                .limit(1)
+            )
+        ).first()
+        if row is None:
+            return None
+        return ApprovalDecision(
+            id=row.id,
+            request_id=row.request_id,
+            tenant_id=TenantId(row.tenant_id),
+            workspace_id=WorkspaceId(row.workspace_id),
+            decided_by=UserId(row.decided_by),
+            outcome=DecisionOutcome(row.outcome),
+            comment=row.comment,
+            decided_at=row.decided_at,
+            channel=row.channel,
+            resume_input=row.resume_input,
+        )
+
     async def add_decision(self, decision: ApprovalDecision) -> None:
         await self.session.execute(
             sa.insert(tables.approval_decisions).values(
@@ -203,6 +291,9 @@ class SqlApprovalRepository:
                 comment=decision.comment,
                 decided_at=decision.decided_at,
                 channel=decision.channel,
+                resume_input=(
+                    None if decision.resume_input is None else dict(decision.resume_input)
+                ),
             )
         )
 
@@ -245,183 +336,93 @@ class SqlAuditRepository:
         )
         return self._map_rows(result)
 
-    async def list_page(self, request: PageRequest, *, workspace_id: uuid.UUID) -> Page[AuditEvent]:
-        result = await self.session.execute(
-            sa.select(tables.audit_events)
-            .where(
-                tables.audit_events.c.workspace_id == workspace_id,
-                after_position(
-                    tables.audit_events.c.occurred_at, tables.audit_events.c.id, request.after
-                ),
-            )
-            .order_by(*newest_first(tables.audit_events.c.occurred_at, tables.audit_events.c.id))
-            .limit(request.fetch_limit)
+    async def list_page(
+        self,
+        request: PageRequest,
+        *,
+        workspace_id: uuid.UUID,
+        support_grant_id: uuid.UUID | None = None,
+    ) -> Page[AuditEntry]:
+        query = self.page_query(
+            request, workspace_id=workspace_id, support_grant_id=support_grant_id
         )
+        rows = (await self.session.execute(query)).all()
+        entries = [
+            AuditEntry(
+                event=self._event_from_row(row),
+                actor_display_name=row.actor_display_name,
+                actor_kind=AuditActorKind.SUPPORT if row.by_support else AuditActorKind.USER,
+            )
+            for row in rows
+        ]
         return build_page(
-            self._map_rows(result),
+            entries,
             request=request,
-            position_of=lambda event: CursorPosition(
-                sort_value=event.occurred_at, tiebreaker=event.id
+            position_of=lambda entry: CursorPosition(
+                sort_value=entry.event.occurred_at, tiebreaker=entry.event.id
             ),
         )
 
     @staticmethod
-    def _map_rows(result: sa.engine.Result[tuple]) -> list[AuditEvent]:  # type: ignore[type-arg]
-        return [
-            AuditEvent(
-                id=row.id,
-                tenant_id=TenantId(row.tenant_id),
-                workspace_id=WorkspaceId(row.workspace_id),
-                actor_id=UserId(row.actor_id),
-                action=row.action,
-                resource_type=row.resource_type,
-                resource_id=row.resource_id,
-                run_id=row.run_id,
-                policy_decision=row.policy_decision,
-                trace_id=row.trace_id,
-                details=dict(row.details),
-                occurred_at=row.occurred_at,
-            )
-            for row in result
-        ]
-
-
-@dataclass
-class SqlFeedbackRepository:
-    """Implements ``FeedbackRepositoryPort``.
-
-    Runs inside the tenant-scoped UoW, so RLS confines every row to the caller's
-    tenant: a member's ``add`` can only land in their own tenant, and the admin
-    inbox ``list_recent`` can only read that tenant's rows.
-    """
-
-    session: AsyncSession
-
-    async def add(
-        self,
-        *,
-        feedback_id: uuid.UUID,
-        tenant_id: uuid.UUID,
-        workspace_id: uuid.UUID,
-        author_id: uuid.UUID,
-        category: str,
-        message: str,
-        module: str | None = None,
-        page_path: str | None = None,
-        suggestion: str | None = None,
-    ) -> None:
-        # created_at is left to the column default (one clock: the database).
-        await self.session.execute(
-            sa.insert(tables.feedback).values(
-                id=feedback_id,
-                tenant_id=tenant_id,
-                workspace_id=workspace_id,
-                author_id=author_id,
-                category=category,
-                message=message,
-                module=module,
-                page_path=page_path,
-                suggestion=suggestion,
-            )
+    def page_query(
+        request: PageRequest, *, workspace_id: uuid.UUID, support_grant_id: uuid.UUID | None
+    ) -> sa.Select[Any]:
+        """`list_page`'s statement, apart so a test can ask Postgres for its plan."""
+        events, users, grants = tables.audit_events, tables.users, tables.support_grants
+        # The key is written into the statement, not bound: the partial index
+        # `ix_audit_events_support_grant` is on `details ->> 'support_grant_id'`,
+        # and a bound key (`details ->> $1`) matches it only in a custom plan.
+        # asyncpg prepares the statement, and Postgres may move it to a generic
+        # plan after five runs, which then walks the workspace's whole trail
+        # (measured with `plan_cache_mode = force_generic_plan`).
+        grant_ref = events.c.details.op("->>", return_type=sa.Text)(
+            sa.literal_column(f"'{SUPPORT_GRANT_DETAIL}'")
         )
-
-    async def add_attachment(
-        self,
-        *,
-        attachment_id: uuid.UUID,
-        feedback_id: uuid.UUID,
-        tenant_id: uuid.UUID,
-        workspace_id: uuid.UUID,
-        object_key: str,
-        content_type: str,
-        size_bytes: int,
-    ) -> None:
-        await self.session.execute(
-            sa.insert(tables.feedback_attachments).values(
-                id=attachment_id,
-                tenant_id=tenant_id,
-                workspace_id=workspace_id,
-                feedback_id=feedback_id,
-                object_key=object_key,
-                content_type=content_type,
-                size_bytes=size_bytes,
-            )
-        )
-
-    async def get_attachment(
-        self, feedback_id: uuid.UUID, attachment_id: uuid.UUID
-    ) -> FeedbackAttachment | None:
-        row = (
-            await self.session.execute(
-                sa.select(tables.feedback_attachments).where(
-                    tables.feedback_attachments.c.id == attachment_id,
-                    tables.feedback_attachments.c.feedback_id == feedback_id,
-                )
-            )
-        ).one_or_none()
-        return _to_attachment(row) if row is not None else None
-
-    async def list_page(self, request: PageRequest) -> Page[Feedback]:
-        result = await self.session.execute(
-            sa.select(
-                tables.feedback,
-                tables.users.c.display_name.label("author_name"),
-            )
-            .select_from(
-                tables.feedback.join(tables.users, tables.feedback.c.author_id == tables.users.c.id)
-            )
+        # Compared as text, so a malformed id in one row's details matches
+        # nothing instead of failing the whole page on a cast. RLS bounds the
+        # grants to the caller's tenant, as it bounds the events.
+        by_its_staff = (
+            sa.exists()
             .where(
-                after_position(tables.feedback.c.created_at, tables.feedback.c.id, request.after)
+                grants.c.staff_user_id == events.c.actor_id,
+                sa.cast(grants.c.id, sa.Text) == grant_ref,
             )
-            .order_by(*newest_first(tables.feedback.c.created_at, tables.feedback.c.id))
+            .label("by_support")
+        )
+        query = (
+            sa.select(events, users.c.display_name.label("actor_display_name"), by_its_staff)
+            .select_from(events.outerjoin(users, users.c.id == events.c.actor_id))
+            .where(
+                events.c.workspace_id == workspace_id,
+                after_position(events.c.occurred_at, events.c.id, request.after),
+            )
+            .order_by(*newest_first(events.c.occurred_at, events.c.id))
             .limit(request.fetch_limit)
         )
-        # Trimmed before the attachment query so the over-fetched probe row does
-        # not drag its screenshots back with it.
-        page = build_page(
-            result.all(),
-            request=request,
-            position_of=lambda row: CursorPosition(sort_value=row.created_at, tiebreaker=row.id),
-        )
-        rows = page.items
-        # One more statement for every screenshot of the page, grouped here,
-        # rather than one per feedback (no N+1 on the inbox).
-        by_feedback: dict[uuid.UUID, list[FeedbackAttachment]] = {row.id: [] for row in rows}
-        if by_feedback:
-            attachments = await self.session.execute(
-                sa.select(tables.feedback_attachments)
-                .where(tables.feedback_attachments.c.feedback_id.in_(list(by_feedback)))
-                .order_by(tables.feedback_attachments.c.created_at)
-            )
-            for attachment in attachments:
-                by_feedback[attachment.feedback_id].append(_to_attachment(attachment))
-        return page.map_items(
-            lambda row: Feedback(
-                id=row.id,
-                tenant_id=TenantId(row.tenant_id),
-                workspace_id=WorkspaceId(row.workspace_id),
-                author_id=UserId(row.author_id),
-                author_name=row.author_name,
-                category=row.category,
-                message=row.message,
-                created_at=row.created_at,
-                module=row.module,
-                page_path=row.page_path,
-                suggestion=row.suggestion,
-                attachments=tuple(by_feedback[row.id]),
-            )
-        )
+        if support_grant_id is not None:
+            query = query.where(grant_ref == str(support_grant_id))
+        return query
 
+    @staticmethod
+    def _map_rows(result: sa.engine.Result[tuple]) -> list[AuditEvent]:  # type: ignore[type-arg]
+        return [SqlAuditRepository._event_from_row(row) for row in result]
 
-def _to_attachment(row: sa.Row[Any]) -> FeedbackAttachment:
-    return FeedbackAttachment(
-        id=row.id,
-        feedback_id=row.feedback_id,
-        object_key=row.object_key,
-        content_type=row.content_type,
-        size_bytes=row.size_bytes,
-        created_at=row.created_at,
-    )
+    @staticmethod
+    def _event_from_row(row: Row[Any]) -> AuditEvent:
+        return AuditEvent(
+            id=row.id,
+            tenant_id=TenantId(row.tenant_id),
+            workspace_id=WorkspaceId(row.workspace_id),
+            actor_id=UserId(row.actor_id),
+            action=row.action,
+            resource_type=row.resource_type,
+            resource_id=row.resource_id,
+            run_id=row.run_id,
+            policy_decision=row.policy_decision,
+            trace_id=row.trace_id,
+            details=dict(row.details),
+            occurred_at=row.occurred_at,
+        )
 
 
 @dataclass

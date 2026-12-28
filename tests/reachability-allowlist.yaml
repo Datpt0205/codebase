@@ -42,61 +42,12 @@ api_routes_called:
     kind: gap
     why: a held memory candidate opens a memory.review approval, whose page does not read the candidate
     decided_by: platform runtime (memory review)
-  # Found when the reachability tests came to this repository (2026-12-08).
-  - what: GET /api/v1/me
-    kind: gap
-    why: the web reads the session from its own token and never asks the API who it is
-    decided_by: owner to decide
-  - what: GET /api/v1/platform/tenants/{tenant_id}/offboard
-    kind: gap
-    why: offboarding a tenant has an API and no screen on /platform
-    decided_by: owner to decide
-  - what: POST /api/v1/platform/tenants/{tenant_id}/offboard/finalize
-    kind: gap
-    why: offboarding a tenant has an API and no screen on /platform
-    decided_by: owner to decide
-  - what: GET /api/v1/support/catalog
-    kind: gap
-    why: support access 03 (the web session for a granted operator) is not built
-    decided_by: platform-runtime support-access/03 (not started)
-  - what: GET /api/v1/support/grants
-    kind: gap
-    why: support access 03 (the web session for a granted operator) is not built
-    decided_by: platform-runtime support-access/03 (not started)
-  - what: GET /api/v1/support/my-grants
-    kind: gap
-    why: support access 03 (the web session for a granted operator) is not built
-    decided_by: platform-runtime support-access/03 (not started)
-  - what: POST /api/v1/support/grants
-    kind: gap
-    why: support access 03 (the web session for a granted operator) is not built
-    decided_by: platform-runtime support-access/03 (not started)
-  - what: POST /api/v1/support/grants/{grant_id}/*
-    kind: gap
-    why: a tenant approves, rejects or revokes a support grant through the API only
-    decided_by: platform-runtime support-access/03 (not started)
 
 # --- web pages vs the links that lead to them --------------------------------
 web_pages_linked: []
 
 # --- settings fields vs their readers ----------------------------------------
-settings_read:
-  - what: ApiSettings.port
-    kind: gap
-    why: the image starts uvicorn with a fixed --port 8000, so the setting changes nothing
-    decided_by: owner to decide
-  - what: ApiSettings.approval_reminder_seconds
-    kind: gap
-    why: declared and validated, no lane sends an approval reminder
-    decided_by: owner to decide
-  - what: ApiSettings.task_connector
-    kind: gap
-    why: checked by the settings' own validator; no composition root reads it
-    decided_by: owner to decide
-  - what: WorkerSettings.ingest_*
-    kind: gap
-    why: the ingest lane's heartbeat, lease and timeout are declared and the lane uses its own constants
-    decided_by: owner to decide
+settings_read: []
 
 # --- what the production compose forwards vs what reads it -------------------
 compose_env_read:
@@ -115,18 +66,37 @@ scopes_held:
     kind: gap
     why: POST /runs/threads/{id}/cancel requires it and no role or permission set holds it
     decided_by: owner to decide (grant it or delete the route)
-  - what: knowledge.publish_global
-    kind: gap
-    why: publishing knowledge to every tenant requires it and no role or permission set holds it
-    decided_by: owner to decide
   - what: support.grant
     kind: gap
     why: a tenant grants support access with it and no role holds it, so no tenant can grant support
     decided_by: owner to decide (platform-runtime support-access)
 
 # --- scopes the migrated roles hold vs scopes code names ----------------------
-scopes_checked:
-  - what: platform.admin
-    kind: gap
-    why: platform_admin holds it as a break-glass scope and no code checks it, so it guards nothing
-    decided_by: owner to decide
+scopes_checked: []
+
+# --- ports the API container holds as None where deployed ---------------------
+api_ports_wired:
+  - what: api.mail_sandbox
+    kind: by_design
+    why: the "Gửi thư thử" page's Mailpit exists only on a team's own test stack; production refuses to start with it
+    decided_by: platform (test stacks only)
+  - what: api.runtime.chat_models
+    kind: by_design
+    why: the worker builds its own chat models for an on-premises provider; no API-side context reads the seam yet
+    decided_by: dw_worker composition; candidate for deletion if no context uses it
+  - what: api.runner.store
+    kind: by_design
+    why: LangGraph's cross-thread store; long-term memory is dw_memory's
+    decided_by: platform runtime (dw_memory owns memory)
+  - what: api.knowledge_gateway.reranker.transport
+    kind: by_design
+    why: an injectable HTTP transport for tests; None builds the default client
+    decided_by: knowledge rerank adapter
+  - what: api.runtime.gateway.value_scorer.transport
+    kind: by_design
+    why: an injectable HTTP transport for tests; None builds the default client
+    decided_by: decision-model scorer
+  - what: api.web_push.sender
+    kind: by_design
+    why: pushes are off until a deployment sets its own VAPID key pair
+    decided_by: each deployment (DW_WEB_PUSH_*)

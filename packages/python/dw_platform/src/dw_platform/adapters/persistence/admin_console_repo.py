@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from dw_kernel.errors import ConflictError
 from dw_platform.adapters.persistence import tables
+from dw_platform.adapters.persistence.integrity import constraint_of
 from dw_platform.adapters.persistence.repositories import SqlAuditRepository
 from dw_platform.adapters.persistence.separation_of_duties import (
     separation_of_duties_conflict,
@@ -96,9 +97,9 @@ class SqlAdminConsoleRepository:
                     )
                 )
             except IntegrityError as exc:
-                if _WORKSPACE_SLUG_CONSTRAINT in str(exc.orig):
+                if constraint_of(exc) == _WORKSPACE_SLUG_CONSTRAINT:
                     raise ConflictError(
-                        "a workspace with that slug already exists in this tenant",
+                        "Công ty đã có không gian làm việc dùng mã này: chọn mã khác.",
                         details={"slug": slug},
                     ) from exc
                 raise
@@ -126,9 +127,10 @@ class SqlAdminConsoleRepository:
             await SqlAuditRepository(session).append(audit)
         return WorkspaceRef(workspace_id=workspace_id, slug=row.slug, name=name)
 
-    async def archive_workspace(
-        self, context: AccessContext, *, workspace_id: uuid.UUID, audit: AuditEvent
+    async def set_workspace_archived(
+        self, context: AccessContext, *, workspace_id: uuid.UUID, archived: bool, audit: AuditEvent
     ) -> bool:
+        archived_at = tables.workspaces.c.archived_at
         scope = TenantScope.from_access_context(context)
         async with tenant_session(self.session_factory, scope) as session:
             row = (
@@ -137,9 +139,9 @@ class SqlAdminConsoleRepository:
                     .where(
                         tables.workspaces.c.id == workspace_id,
                         tables.workspaces.c.tenant_id == context.tenant_id,
-                        tables.workspaces.c.archived_at.is_(None),
+                        archived_at.is_(None) if archived else archived_at.is_not(None),
                     )
-                    .values(archived_at=sa.func.now())
+                    .values(archived_at=sa.func.now() if archived else None)
                     .returning(tables.workspaces.c.id)
                 )
             ).first()
@@ -153,11 +155,19 @@ class SqlAdminConsoleRepository:
             rows = (
                 await session.execute(
                     sa.select(
-                        tables.roles.c.key, tables.roles.c.name, tables.roles.c.scopes
+                        tables.roles.c.key,
+                        tables.roles.c.name,
+                        tables.roles.c.scopes,
+                        tables.roles.c.assignable,
                     ).order_by(tables.roles.c.key)
                 )
             ).all()
-        return [RoleInfo(key=row.key, name=row.name, scopes=tuple(row.scopes)) for row in rows]
+        return [
+            RoleInfo(
+                key=row.key, name=row.name, scopes=tuple(row.scopes), assignable=row.assignable
+            )
+            for row in rows
+        ]
 
     async def list_permission_sets(self) -> list[PermissionSetInfo]:
         async with self.session_factory() as session:

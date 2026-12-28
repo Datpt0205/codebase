@@ -41,6 +41,7 @@ EXHAUSTED_TYPE = "test.outbox.exhausted.v1"
 RESIDUE_TYPE = "test.outbox.residue.v1"
 UNSCOPED_TYPE = "test.outbox.unscoped.v1"
 UNHANDLED_TYPE = "test.outbox.unhandled.v1"
+WAITING_TYPE = "test.outbox.waiting.v1"
 
 
 class FixedClock:
@@ -128,7 +129,7 @@ async def test_the_drain_claims_across_tenants_and_settles_each_event(
     migrator = create_async_engine(db_urls.migrator)
     try:
         await drain.mark_processed(first.id)
-        await drain.record_failure(second.id, error="account not found")
+        await drain.record_failure(second.id, error="account not found", retry_at=NOW)
 
         settled = await _row(migrator, first.id)
         assert settled.processed_at == NOW
@@ -165,7 +166,7 @@ async def test_an_event_that_keeps_failing_stops_being_claimed(
     for attempt in range(2):
         claimed = await drain.claim_batch(event_types=[EXHAUSTED_TYPE], limit=10, max_attempts=2)
         assert [item.id for item in claimed] == [event.id], f"attempt {attempt} should be claimable"
-        await drain.record_failure(event.id, error="still broken")
+        await drain.record_failure(event.id, error="still broken", retry_at=NOW)
 
     exhausted = await drain.claim_batch(event_types=[EXHAUSTED_TYPE], limit=10, max_attempts=2)
     assert exhausted == []
@@ -221,3 +222,35 @@ async def test_without_the_flag_nothing_is_visible(pooled_app_engine: AsyncEngin
             .all()
         )
     assert visible == []
+
+
+async def test_an_event_that_waits_is_never_exhausted_and_is_claimed_when_due(
+    db_urls: DatabaseUrls, pooled_app_engine: AsyncEngine
+) -> None:
+    session_factory = async_sessionmaker(
+        pooled_app_engine, class_=AsyncSession, expire_on_commit=False
+    )
+    context = _context(uuid.uuid4(), uuid.uuid4())
+    event = _event(context, event_type=WAITING_TYPE)
+    await _announce(SqlPlatformUnitOfWorkFactory(session_factory), context, event)
+    drain = SqlOutboxDrain(session_factory=session_factory, clock=FixedClock())
+
+    async def claimed() -> list[uuid.UUID]:
+        batch = await drain.claim_batch(event_types=[WAITING_TYPE], limit=10, max_attempts=2)
+        return [e.id for e in batch]
+
+    # Twice as many waits as attempts: each gives its own back.
+    for _ in range(4):
+        assert await claimed() == [event.id]
+        await drain.record_wait(event.id, reason="waits: away", retry_at=NOW)
+    migrator = create_async_engine(db_urls.migrator)
+    try:
+        row = await _row(migrator, event.id)
+    finally:
+        await migrator.dispose()
+    assert (row.attempts, row.last_error, row.processed_at) == (0, "waits: away", None)
+
+    # Not before it is due.
+    assert await claimed() == [event.id]
+    await drain.record_wait(event.id, reason="waits: away", retry_at=NOW + timedelta(seconds=1))
+    assert await claimed() == []

@@ -55,6 +55,17 @@ class AttachmentPolicy(BaseModel):
                 return kind
         return None
 
+    def readable(self, *, file_api: bool, transcription: bool) -> AttachmentPolicy:
+        """This policy with only the kinds a deployment can read: text always,
+        a document or a picture where a file-reading model is configured, a
+        recording where transcription is. The worker builds its parsers from
+        it and the upload door refuses by it, so a file taken is one that can
+        be read."""
+        return self.model_copy(
+            update=({} if file_api else {"document_extensions": (), "image_extensions": ()})
+            | ({} if transcription else {"audio_extensions": ()})
+        )
+
     def accepted_extensions(self) -> tuple[str, ...]:
         return (
             *self.plaintext_extensions,
@@ -66,8 +77,10 @@ class AttachmentPolicy(BaseModel):
     def require_accepted(self, filename: str) -> AttachmentKind:
         kind = self.kind_of(filename)
         if kind is None:
+            suffix = PurePosixPath(filename).suffix.lower() or "không có đuôi"
+            accepted = ", ".join(sorted(self.accepted_extensions()))
             raise DomainError(
-                "file type is not accepted",
+                f"DW chưa đọc được loại tệp này ({suffix}). Loại đọc được: {accepted}.",
                 details={
                     "filename": filename,
                     "accepted": sorted(self.accepted_extensions()),

@@ -17,7 +17,9 @@ published object rather than an edit in the middle of this file.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
+from typing import Any
 
 from qdrant_client import AsyncQdrantClient
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
@@ -42,6 +44,7 @@ from dw_agent_runtime.toolsets import ToolsetRegistry
 from dw_api.health import HealthService
 from dw_api.settings import ApiSettings
 from dw_kernel.ports import IdGenerator, UtcClock
+from dw_knowledge.attachment_policy import AttachmentPolicy
 from dw_knowledge.gateway import KnowledgeGateway
 from dw_knowledge.ingest_jobs import IngestJobStore
 from dw_knowledge.ports import ObjectStoragePort
@@ -49,20 +52,30 @@ from dw_memory.service import MemoryService
 from dw_observability.telemetry import TelemetryPort
 from dw_platform.application.access_context import AccessContext
 from dw_platform.application.admin_console import AdminConsoleService
+from dw_platform.application.approval_followups import ToldNoticesPort
+from dw_platform.application.approval_handover import ApprovalHandover
 from dw_platform.application.authorization import ScopeAuthorizationService
+from dw_platform.application.background_failures import BackgroundFailuresService
 from dw_platform.application.cache import CachePort
 from dw_platform.application.entitlement import PlanEntitlementService
+from dw_platform.application.first_setup import FirstAccountService, FirstSetupService
 from dw_platform.application.hierarchy import HierarchyService
 from dw_platform.application.idempotency import HttpIdempotency
 from dw_platform.application.identity_bootstrap import IdentityBootstrapPort
+from dw_platform.application.mail_sandbox import MailSandbox
+from dw_platform.application.mail_signatures import MailSignatures
+from dw_platform.application.mailbox_status import MailboxStatus
+from dw_platform.application.member_accounts import MemberAccountsService
 from dw_platform.application.membership_admin import (
     GrantMembershipHandler,
     RevokeMembershipHandler,
 )
+from dw_platform.application.membership_grants import MembershipGrantsService
+from dw_platform.application.my_work import MyWork
+from dw_platform.application.notification_preferences import NotificationPreferences
 from dw_platform.application.notifications import NotificationService
 from dw_platform.application.ports import (
     AccessContextFactoryPort,
-    FeedbackAttachmentStoragePort,
     PlatformUnitOfWorkFactory,
     TokenVerifierPort,
     WorkspaceDirectoryPort,
@@ -77,6 +90,7 @@ from dw_platform.application.support_access import (
     SupportScopeCatalog,
 )
 from dw_platform.application.tenant_members import TenantMembersService
+from dw_platform.application.web_push import WebPushService
 
 
 @dataclass(frozen=True)
@@ -135,11 +149,30 @@ class ApiContainer:
     # Holds one LISTEN connection for the process; started and stopped by the
     # app's lifespan, never by a request.
     run_events: RunStateListener | None = None
+    # Awaited once before the app serves: one that raises stops it starting
+    # (a stage version an open case is pinned to with no handler).
+    start_checks: list[Callable[[], Awaitable[None]]] = field(default_factory=list)
+    # Run beside the app for its whole life, started and cancelled by its
+    # lifespan (the served company's watch).
+    background: list[Callable[[], Coroutine[Any, Any, None]]] = field(default_factory=list)
     runner: LangGraphWorkflowRunner | None = None
     approval_flow: ApproveAndResumeService | None = None
+    # Who the `approval_followups` lane told of an approval, for its page. Wired with
+    # `approval_flow`.
+    approval_notices: ToldNoticesPort | None = None
+    # Handing a pending approval to a colleague who may decide it too. Wired with `approval_flow`,
+    # which answers which
+    # types may be handed over.
+    approval_handover: ApprovalHandover | None = None
+    # One "Việc của tôi" across every DW: the platform's
+    # pending approvals and each context's source, registered at the seam.
+    # Wired with `approval_flow`.
+    my_work: MyWork | None = None
 
     knowledge_gateway: KnowledgeGateway | None = None
     ingest_job_store: IngestJobStore | None = None
+    # What an upload to "Tri thức" may be: the kinds this deployment reads.
+    knowledge_files: AttachmentPolicy | None = None
     object_storage: ObjectStoragePort | None = None
     memory_service: MemoryService | None = None
     tool_registry: ToolRegistry | None = None
@@ -149,16 +182,34 @@ class ApiContainer:
     grant_membership: GrantMembershipHandler | None = None
     revoke_membership: RevokeMembershipHandler | None = None
     tenant_members: TenantMembersService | None = None
+    # Sign-in accounts from the members screen; None until Keycloak's
+    # `dw-accounts` client is configured (the routes answer 503).
+    member_accounts: MemberAccountsService | None = None
     admin_console: AdminConsoleService | None = None
     hierarchy: HierarchyService | None = None
     separation_of_duties: SeparationOfDutiesService | None = None
+    # Permission sets given for a time while someone is away.
+    membership_grants: MembershipGrantsService | None = None
+    # Each mailbox's state, inbound and outbound, the admin's page.
+    mailbox_status: MailboxStatus | None = None
+    # The workspace's stopped outbox events, sent back by an admin.
+    background_failures: BackgroundFailuresService | None = None
     notifications: NotificationService | None = None
+    # A member's devices for Web Push.
+    web_push: WebPushService | None = None
+    # Which kinds of notice push, and quiet hours, per person; its kinds are every context's,
+    # joined at the seam in `wiring.py`.
+    notification_preferences: NotificationPreferences | None = None
+    # The caller's own mail signature.
+    mail_signatures: MailSignatures | None = None
+    # The mail sandbox's page; None where no sandbox runs.
+    mail_sandbox: MailSandbox | None = None
     # Customer-granted support access (ADR 0024). A context registers its
     # grantable scope sets and resource describers on the catalog at the seam
     # in `wiring.py`; `build_container` freezes it once wiring is done.
     support_catalog: SupportScopeCatalog = field(default_factory=SupportScopeCatalog)
     support_grants: SupportGrantService | None = None
-    # The staff side (ticket 02): the support context built from a grant, its
+    # The staff side: the support context built from a grant, its
     # `support.access` trail, and "my grants".
     support_access: SupportAccessContextFactory | None = None
     support_access_audit: SupportAccessAuditPort | None = None
@@ -172,7 +223,6 @@ class ApiContainer:
     # when the full runtime is wired. Readiness must answer regardless, so
     # this one is constructed and closed independently.
     qdrant_client: AsyncQdrantClient | None = None
-    feedback_storage: FeedbackAttachmentStoragePort | None = None
     # Replay protection for mutating routes that carry an `Idempotency-Key`.
     # ``None`` without a database, where the routes that use it are not mounted
     # either — and where the dependency degrades to a pass-through rather than
@@ -184,6 +234,12 @@ class ApiContainer:
     # grant on any business schema, disposed on shutdown.
     provisioning: ProvisioningService | None = None
     provisioner_engine: AsyncEngine | None = None
+    # The first operator's claim with the host's setup code, on the same
+    # engine; /api/v1/setup/* is mounted with /platform.
+    first_setup: FirstSetupService | None = None
+    # The first administrator's sign-in account, made from the public /setup
+    # page with the same code; only beside the `dw-accounts` client.
+    first_account: FirstAccountService | None = None
 
     # The plug-in kit. ``None`` on a host with no database or no object storage,
     # where no context could be wired anyway.

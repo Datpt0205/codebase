@@ -111,7 +111,11 @@ def _container(scopes: frozenset[str], flags: frozenset[str]) -> ApiContainer:
     catalog = SupportScopeCatalog()
     catalog.freeze()
     return ApiContainer(
-        settings=ApiSettings(profile="test", dev_secret=SECRET),
+        # No per-minute limit: the route walkers (`test_sales_support.py`)
+        # send one request per Sales route, past the default 240, and a 429
+        # would hide the answer they check. `test_rate_limit.py` holds the
+        # limit itself.
+        settings=ApiSettings(profile="test", dev_secret=SECRET, rate_limit_per_minute=0),
         engine=None,
         health_service=HealthService(probes={"database": ok}),
         token_verifier=DevTokenVerifier(SECRET),
@@ -202,3 +206,18 @@ async def test_a_grant_of_another_workspace_is_not_found() -> None:
         _container(GRANTER, ENABLED), "POST", f"/support/grants/{uuid.uuid4()}/revoke"
     )
     assert response.status_code == 404
+
+
+async def test_a_requester_cannot_approve_reject_or_revoke() -> None:
+    """The web draws these disabled for `support.request` alone;
+    the route refuses them before looking for the grant."""
+    container = _container(frozenset({"support.request", "x.read"}), ENABLED)
+    grant = uuid.uuid4()
+    for path, body in (
+        (f"/support/grants/{grant}/approve", None),
+        (f"/support/grants/{grant}/reject", {"reason": "no"}),
+        (f"/support/grants/{grant}/revoke", None),
+    ):
+        response = await _call(container, "POST", path, body)
+        assert response.status_code == 403, path
+        assert response.json()["code"] == "permission_denied", path

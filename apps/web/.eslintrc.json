@@ -31,6 +31,10 @@
           {
             "group": ["@radix-ui/*"],
             "message": "antd is the one component system (CLAUDE.md, Web UI)."
+          },
+          {
+            "group": ["@ant-design/x", "@ant-design/x/*"],
+            "message": "Ant Design X draws the one chat frame (CLAUDE.md \"Web UI\"): use AssistantChat from @dw/ui."
           }
         ]
       }
@@ -39,19 +43,43 @@
       "error",
       {
         "selector": "NewExpression[callee.object.name='Intl'][callee.property.name=/^(NumberFormat|DateTimeFormat)$/]",
-        "message": "Numbers go through lib/money.ts, dates through lib/dates.ts."
+        "message": "Numbers go through lib/money.ts, dates through lib/dates.ts (formatDate, formatDateTime): one formatter, not two."
       },
       {
         "selector": "CallExpression[callee.property.name=/^toLocale(Date|Time)?String$/]",
-        "message": "Numbers go through lib/money.ts, dates through lib/dates.ts."
+        "message": "Numbers go through lib/money.ts, dates through lib/dates.ts, not in the browser's zone and locale."
       },
       {
         "selector": "Property[key.name='currency'][value.value='VND']",
         "message": "Money goes through lib/money.ts (đ, never ₫)."
+      },
+      {
+        "selector": "NewExpression[callee.name='Date'][arguments.length>0]",
+        "message": "A date becomes text through lib/dates.ts (formatDate, formatDateTime), which owns the zone (giờ Việt Nam), the order and the unknown label (CLAUDE.md \"Web UI\")."
+      },
+      {
+        "selector": "ImportDeclaration[importKind!='type'][source.value=/^dayjs/]",
+        "message": "dayjs is set up once, in lib/dates.ts (plugins, the vi locale); import from there. A type-only import is fine."
       }
     ]
   },
   "overrides": [
+    {
+      "files": ["**/__tests__/**", "e2e/**"],
+      "rules": {
+        "no-restricted-syntax": [
+          "error",
+          {
+            "selector": "NewExpression[callee.object.name='Intl'][callee.property.name=/^(NumberFormat|DateTimeFormat)$/]",
+            "message": "Numbers go through lib/money.ts, dates through lib/dates.ts (formatDate, formatDateTime): one formatter, not two."
+          },
+          {
+            "selector": "CallExpression[callee.property.name=/^toLocale(Date|Time)?String$/]",
+            "message": "Numbers go through lib/money.ts, dates through lib/dates.ts, not in the browser's zone and locale."
+          }
+        ]
+      }
+    },
     {
       "files": ["lib/money.ts", "lib/dates.ts"],
       "rules": {

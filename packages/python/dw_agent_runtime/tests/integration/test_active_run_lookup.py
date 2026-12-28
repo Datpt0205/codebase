@@ -24,13 +24,13 @@ from dw_agent_runtime.adapters.run_store import RunStatus, SqlWorkerRunStore
 from dw_agent_runtime.contracts import RunContext
 from dw_agent_runtime.testing.demo_graph import DEMO_WORKER
 
-# The shipped threshold (`configs/policies/worker_runs@1.0.0.yaml`). Stated
+# The shipped threshold (`configs/policies/worker_runs@1.1.0.yaml`). Stated
 # rather than loaded: these tests never age a row, so the number only has
 # to be a number.
-STALE_AFTER_SECONDS_LOCAL = 3600
+STALE_AFTER_SECONDS_LOCAL = 900
 
 
-pytestmark = [pytest.mark.integration]
+pytestmark = pytest.mark.integration
 
 # The harness stamps every run with this worker; the scorer's own id is
 # irrelevant here, what matters is that the filter discriminates at all.
