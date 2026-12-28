@@ -27,7 +27,8 @@ Read `CLAUDE.md`, `.claude/rules/`, the ADRs in the area, the specs, then
 7. **Security and performance.** The trust boundaries touched, and numbers
    for the busiest hour.
 8. **Tickets.** Each is vertical, fits one context, has criteria that can
-   fail; the order holds; no two parallel ones share a file.
+   fail; no two parallel ones share a file. The order holds: an action waits
+   for every ticket that guards it (`Blocked by:`).
 9. **Test cases.** For each test point: what would still pass if the feature
    were broken?
 10. **Screens.** Every state is there, and nothing is drawn outside the shared

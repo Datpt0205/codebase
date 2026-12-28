@@ -12,7 +12,7 @@ Where no stack runs, judge a screen from its code and say it was not opened.
 Read the spec first and write down, for each requirement, what you would
 expect to find. Only then open the code.
 
-For every live requirement (each row not marked `bỏ`), one row:
+For every live requirement (its text does not start with "Bỏ ("), one row:
 
 | Yêu cầu | Kết luận | Code | Test | Ghi chú |
 
