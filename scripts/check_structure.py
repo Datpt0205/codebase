@@ -208,6 +208,12 @@ def _missing(root: Path, place: str) -> str | None:
     return None
 
 
+def _short(place: str) -> str:
+    """What `found:` calls a place: `Case.waits` is `waits`, a file its name."""
+    path, _, symbol = place.partition("::")
+    return symbol.rpartition(".")[2] or path.rpartition("/")[2]
+
+
 def question_problems(
     root: Path, registers: Mapping[str, Any], before: Mapping[str, Any]
 ) -> list[str]:
@@ -232,10 +238,17 @@ def question_problems(
             if (old := was.get(entry["id"])) is not None:
                 added = set(also) - set(old.get("also_answered_by") or ()) - {old["owner"]}
                 # A place found late is honest; one written today is the defect.
-                if added and not entry.get("found"):
+                # Each is named: a date alone excused every later one too.
+                found = str(entry.get("found") or "")
+                unsaid = sorted(
+                    place
+                    for place in added
+                    if not re.search(rf"(?<!\w){re.escape(_short(place))}(?!\w)", found)
+                )
+                if unsaid:
                     problems.append(
-                        f"{name}: answered in one more place ({', '.join(sorted(added))}). Read the"
-                        " owner instead; for a place that was there before, say so in `found:`"
+                        f"{name}: answered in one more place ({', '.join(unsaid)}). Read the"
+                        " owner instead; a place that was there before is named in `found:`"
                     )
     return problems
 
