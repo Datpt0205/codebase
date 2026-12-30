@@ -42,7 +42,7 @@ never restates a rule.
 ## Shape of the code
 
 - State is facts with their own time (asked, answered, sent, written to
-  Bravo), at the level they belong to (the line, not the order). A status is
+  an ERP), at the level they belong to (the line, not the order). A status is
   read out of them for display; it is not where the next condition goes.
 - One small type per business value, holding its own unit, rounding and
   comparison: price, quantity, delivery day, line number, company name.
