@@ -3,6 +3,8 @@ contracts/openapi/openapi.json
 contracts/jsonschema/
 contracts/release/
 packages/typescript/api-client/src/generated/
+# Written by scripts/check_structure.py --write
+quality/structure-baseline.json
 evals/reports/
 # Sinh bởi scripts/generate_openui_skill.mjs từ thư viện OpenUI đang cài. Prettier
 # gói lại các dòng là làm nó lệch với bộ sinh, và vì không cổng nào chạy

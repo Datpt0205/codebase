@@ -27,15 +27,15 @@ gói.
 
 ## Dấu hiệu nhận ra sớm
 
-| Dấu hiệu | Cách đo |
-|---|---|
-| Cùng vài tệp bị sửa trong hầu hết các lần sửa lỗi | `git log --name-only`, đếm theo tệp |
-| Điều kiện theo trạng thái nằm rải rác | đếm phép so sánh `status` ngoài tệp chủ của nó |
-| Màn hình tự suy ra bước tiếp theo | đếm phép so sánh `status` trong code giao diện |
-| Câu SQL hoặc màn hình viết lại một hàm của domain | tìm chú thích kiểu "giống hàm X, nhưng đọc thẳng" |
-| Nhiều hàm tên `same_`, `compare_`, `differs` cho cùng một thứ | tìm theo tên hàm |
-| Lỗi đã sửa quay lại dưới số khác | sổ lỗi |
-| Hai câu trên cùng một trang nói ngược nhau | chạy thử theo kịch bản |
+| Dấu hiệu                                                      | Cách đo                                           |
+| ------------------------------------------------------------- | ------------------------------------------------- |
+| Cùng vài tệp bị sửa trong hầu hết các lần sửa lỗi             | `git log --name-only`, đếm theo tệp               |
+| Điều kiện theo trạng thái nằm rải rác                         | đếm phép so sánh `status` ngoài tệp chủ của nó    |
+| Màn hình tự suy ra bước tiếp theo                             | đếm phép so sánh `status` trong code giao diện    |
+| Câu SQL hoặc màn hình viết lại một hàm của domain             | tìm chú thích kiểu "giống hàm X, nhưng đọc thẳng" |
+| Nhiều hàm tên `same_`, `compare_`, `differs` cho cùng một thứ | tìm theo tên hàm                                  |
+| Lỗi đã sửa quay lại dưới số khác                              | sổ lỗi                                            |
+| Hai câu trên cùng một trang nói ngược nhau                    | chạy thử theo kịch bản                            |
 
 Từ hai dấu hiệu trở lên thì dừng thêm tính năng và tìm nguyên nhân chung. Sửa
 từng lỗi lúc này làm số điều kiện tăng thêm.
