@@ -163,7 +163,11 @@ def test_a_drop_recorded_cannot_grow_back(tree: Tree) -> None:
 def test_a_question_answered_in_one_more_place_is_said(tree: Tree) -> None:
     tree.questions(also=[f"{CASE}::waits", f"{WEB}::waits"])
     assert tree.run("--base", "HEAD") == 1
-    tree.questions(also=[f"{CASE}::waits", f"{WEB}::waits"], found="there before, seen 2026-12-30")
+    tree.questions(also=[f"{CASE}::waits", f"{WEB}::waits"], found="2026-12-30")
+    assert tree.run("--base", "HEAD") == 1  # which place it was is not said
+    tree.questions(
+        also=[f"{CASE}::waits", f"{WEB}::waits"], found="2026-12-30, waits: there before"
+    )
     assert tree.run("--base", "HEAD") == 0
     tree.questions(also=[])  # one place fewer
     assert tree.run("--base", "HEAD") == 0
