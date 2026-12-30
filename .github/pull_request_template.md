@@ -2,6 +2,14 @@
 
 <!-- What does this PR change and why? Link the phase/issue. -->
 
+## One question, one owner
+
+<!-- The first rule: .claude/rules/00-one-answer-per-question.md. No change of behaviour: write "none". -->
+
+- Business question this answers:
+- Its owner (`path::name`):
+- Places that answered it, before and after:
+
 ## Checklist
 
 - [ ] Conventional Commit title (squash merge)

@@ -9,6 +9,21 @@ under `packages/python/dw_<name>` and inherits the rest.
 This file is the architecture of record. Do not silently deviate from it —
 record a decision instead.
 
+## First rule: one business question, one place that answers it
+
+**The biggest bottleneck a product built here has had**: fixes kept being wrong
+because one question was answered in many places, not because of the layers or
+of missing classes. It comes before every other rule of code, and before speed.
+
+Before any condition, comparison or rounding: say the business question, find
+its owner in the context's `docs/questions.yaml` and in the code, and read it
+there. Several places answer it: merge them, then fix. Never add one more. A
+defect is fixed where its question is answered, not where it was seen.
+`.claude/rules/00-one-answer-per-question.md` is the rule,
+`scripts/check_structure.py` holds the measurable part (commit gate and CI:
+sizes and scattered status checks only go down), and
+`docs/practices/to-chuc-code.md` explains it to people, in Vietnamese.
+
 ## Adding a bounded context (the plug-in points)
 
 Run `make new-context NAME=<name>` rather than working the list by hand:

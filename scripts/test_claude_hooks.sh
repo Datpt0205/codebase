@@ -114,6 +114,30 @@ printf '{"tool_name":"Bash","tool_input":{"command":"git commit -m x"}}' \
 check "a staged file on the deny-list blocks the commit" 2 $?
 check "...and says where" yes "$(grep -qF 'x.txt:1: deny-list line 1' "$work/guard.err" && echo yes || echo no)"
 
+# The first rule: a staged file that decides in one more place blocks the commit,
+# and staged product code is asked whose question it answers, once per change.
+printf '#!/usr/bin/env bash\ncase "$*" in *check_structure.py*) echo "status_checks: a.py is 2, allowed 1"; exit 1;; esac\nexit 0\n' \
+  > "$work/bin-guard/uv"
+printf '{"tool_name":"Bash","tool_input":{"command":"git commit -m x"}}' \
+  | CLAUDE_PROJECT_DIR="$work/gate" PATH="$work/bin-guard:$PATH" bash "$hooks/pre-commit-gate.sh" \
+    >/dev/null 2>"$work/structure.err"
+check "one more place that decides blocks the commit" 2 $?
+check "...and says which" yes "$(grep -qF 'a.py is 2, allowed 1' "$work/structure.err" && echo yes || echo no)"
+
+printf '#!/usr/bin/env bash\nexit 0\n' > "$work/bin-guard/uv"
+asked() { # path -> how many times the first rule's question is asked for it
+  new_repo "$work/asked"
+  mkdir -p "$work/asked/$(dirname "$1")" && echo x > "$work/asked/$1" && git -C "$work/asked" add -A
+  printf '{"tool_name":"Bash","tool_input":{"command":"git commit -m x"}}' \
+    | CLAUDE_PROJECT_DIR="$work/asked" PATH="$work/bin-guard:$PATH" bash "$hooks/pre-commit-gate.sh" 2>&1 \
+    | grep -c 'FIRST RULE'
+  rm -rf "$work/asked"
+}
+check "product code is asked whose question it answers" 1 "$(asked packages/python/dw_x/src/dw_x/domain/a.py)"
+check "a screen is asked too" 1 "$(asked apps/web/app/x/page.tsx)"
+check "a test alone is not" 0 "$(asked packages/python/dw_x/tests/unit/test_a.py)"
+check "a document alone is not" 0 "$(asked docs/a.md)"
+
 # No deny-list on this machine: the guard passes with a banner on stderr, which a
 # passing hook shows nobody. The gate repeats it as a system message to the person.
 printf '#!/usr/bin/env bash\ncase "$*" in *check_public_repo.py*) echo "*** PUBLIC-REPO GUARD SKIPPED: x ***" >&2;; esac\nexit 0\n' \

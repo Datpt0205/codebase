@@ -26,6 +26,10 @@ message, is corrected halfway, answers a question with a question, or names
 another case in passing. Straight-line input passes everything and proves
 little.
 
+For every flow, one case walks it whole, from what arrives to what the last
+person sees, and checks at each step that the page, the list and the reminder
+name the same next step and the same person.
+
 - **Kết quả mong đợi** is what a person or a query sees, with the value.
 - **Cách chạy** starts as `chưa`. Automate at the lowest level that can see the
   failure: a rule in a unit test, a policy of the database in an integration

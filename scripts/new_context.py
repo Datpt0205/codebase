@@ -170,6 +170,20 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/{p}"]
 ''',
+        "docs/questions.yaml": f"""\
+# The business questions {title} answers, and the one place that answers each.
+#
+# Rule: .claude/rules/00-one-answer-per-question.md. Held by
+# scripts/check_structure.py. Look here before writing a condition; the change
+# that first answers a question adds it with its owner.
+#
+# owner: the function, class or table every other place reads (path::name).
+# also_answered_by: places that still decide it themselves, each owed a merge.
+
+- id: valid-request
+  question: Is this a request {title} can take?
+  owner: packages/python/{p}/src/{p}/domain/entities.py::{cls}Request
+""",
         f"src/{p}/__init__.py": f'"""The {title} bounded context."""\n',
         f"src/{p}/py.typed": "",
         f"src/{p}/domain/__init__.py": "",

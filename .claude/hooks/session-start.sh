@@ -97,6 +97,11 @@ find "$root/.claude" -maxdepth 1 -name '.session-head.*' -mtime +7 -delete 2>/de
 rm -f "$root/.claude/.session-head" # the single shared baseline this replaced
 
 cat <<EOF
+FIRST RULE (.claude/rules/00-one-answer-per-question.md): one business question
+is answered in one place. Before a condition, a comparison or a rounding, say
+the question, find its owner (docs/questions.yaml of the context), read it there.
+Several places answer it: merge them, then fix. Never add one more.
+
 Branch: $branch
 Uncommitted files: $dirty
 Migration head: ${head_rev:-none}

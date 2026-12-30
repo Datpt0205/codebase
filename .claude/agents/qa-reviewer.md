@@ -30,6 +30,8 @@ For what you are given, check:
 4. **What the suite cannot see** (`failure-modes.md` #0): a unit test over a
    policy the database enforces, an eval replaying a recorded answer offered
    as proof about today's model, a screen claimed from a diff.
+   Where one case shows in several places (page, list, reminder, mail), one
+   test asserts they say the same (`00-one-answer-per-question.md`).
 5. **Data and effects.** Fictional data only; no ERP write, no outbound
    mail; secrets absent from logs.
 6. **Classification.** Product defects in `docs/quality-engineering/defects.yaml`

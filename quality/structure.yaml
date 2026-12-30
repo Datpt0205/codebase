@@ -1,0 +1,40 @@
+# What `scripts/check_structure.py` measures, and the ceilings it holds.
+#
+# New code stays under a ceiling. What is over today is listed in
+# structure-baseline.json and may only go down.
+ceilings:
+  file_lines: 800
+  class_lines: 400
+  function_lines: 80
+
+include:
+  - packages/python/*/src/*.py
+  - apps/*/src/*.py
+  - apps/web/*.ts
+  - apps/web/*.tsx
+  - packages/typescript/*/src/*.ts
+  - packages/typescript/*/src/*.tsx
+
+exclude:
+  - "*/generated/*"
+  - "*/__tests__/*"
+  - "*.test.ts"
+  - "*.test.tsx"
+  - "*/node_modules/*"
+  - "*/.next/*"
+  - apps/web/e2e/*
+  # The composition roots: every context adds its lines at a marked seam, so
+  # they grow by design. They wire; a decision found there is moved out.
+  - apps/api/src/dw_api/main.py
+  - apps/api/src/dw_api/bootstrap/wiring.py
+  - apps/worker/src/dw_worker/main.py
+  # What tests and evals are built with, not what the product decides.
+  - packages/python/*/src/*/testing/*
+  - packages/python/*/src/*/evals/*
+
+# Files that own a decision taken from a status: comparing one is their job.
+# A context adds the module that says whom a case waits for and what comes next.
+decision_owners: []
+
+# Paths nobody measures yet: each with `path`, `why` and `decided_by`.
+not_enforced: []

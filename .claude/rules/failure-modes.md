@@ -107,6 +107,10 @@ deepagents' builtin tools as `execute` when the library had since replaced it wi
 cache serialiser naming every field by hand, so a field added to the object and
 not to the serialiser comes back as its default — silently.
 
+Counted again later, for decisions and not only for data, this is the biggest
+one: "whom does the case wait for" had twelve answers in one product. It has
+its own rule, which comes first: `00-one-answer-per-question.md`.
+
 **Ask:** what already owns this fact? Read from the owner. If a second copy is
 unavoidable, what makes them disagree loudly instead of quietly?
 
