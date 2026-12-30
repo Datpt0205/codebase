@@ -74,6 +74,17 @@ if printf '%s' "$public_repo" | grep -q 'PUBLIC-REPO GUARD SKIPPED'; then
   printf '%s\n' '{"systemMessage": "Public-repo guard SKIPPED: no deny-list on this machine (DW_PUBLIC_REPO_DENYLIST), so this commit was NOT checked for customer data. CI only finds a term after a push has published it."}'
 fi
 
+# One business question, one owner: what a machine can hold of the first rule
+# (sizes, scattered status checks, the register of questions), staged files only.
+if ! structure=$(uv run python scripts/check_structure.py --staged 2>&1); then
+  {
+    echo "One place more decides, or one file more grew — do not commit this yet."
+    echo
+    printf '%s\n' "$structure"
+  } >&2
+  exit 2
+fi
+
 # --- the judgement half: only the questions this diff actually raises ---------
 staged=$(git diff --cached --name-only 2>/dev/null)
 [ -z "$staged" ] && staged=$(git diff --name-only HEAD 2>/dev/null)
@@ -81,6 +92,14 @@ staged=$(git diff --cached --name-only 2>/dev/null)
 
 questions=""
 add() { questions="${questions}  - $1"$'\n'; }
+
+if printf '%s' "$staged" | grep -E '^(packages|apps)/.*\.(py|ts|tsx)$' \
+  | grep -qvE '/tests/|__tests__|/e2e/|/generated/'; then
+  add "FIRST RULE. Which business question does this change answer, in one
+    sentence? Which file owns that answer, and how many places answered it
+    before this change and after it? If the second number is higher, merge them
+    instead of committing (.claude/rules/00-one-answer-per-question.md)."
+fi
 
 if printf '%s' "$staged" | grep -q '^db/migrations/'; then
   add "A migration changed. Does every new tenant table have RLS enabled, forced

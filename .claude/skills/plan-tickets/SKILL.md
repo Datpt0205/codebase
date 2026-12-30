@@ -12,6 +12,7 @@ One file per ticket, `.claude/plans/<product>/<feature>/issues/<NN>-<slug>.md`:
     Status: ready-for-agent
     Blocked by: 01, 03
     Covers: XX-01.01, XX-01.02
+    Answers: <the business question, and its owner in docs/questions.yaml or "new">
 
     ## What to build
     ## Acceptance criteria
@@ -27,6 +28,8 @@ One file per ticket, `.claude/plans/<product>/<feature>/issues/<NN>-<slug>.md`:
 3. **Order it**: refactoring that makes the change easy comes first. Shared
    files (a migration, `wiring.py`, the root `pyproject.toml`) belong to one
    ticket at a time.
+   Cut by topic, never by list of defects: two parallel tickets never answer
+   the same business question, and a context's core has one writer at a time.
 4. **Leave out** file paths and code, which go stale, except a schema or state
    table a prototype settled.
 5. Use `ready-for-human` for what only a person can do: access, a contract, a

@@ -18,6 +18,10 @@ Read `CLAUDE.md`, `.claude/rules/`, the ADRs in the area, the specs, then
    choice contradicts an answer.
 3. **Fits the codebase.** Search for what the plan builds and already exists.
    Does it cross a boundary `CLAUDE.md` forbids?
+   **One question, one owner** (`00-one-answer-per-question.md`): take three
+   business questions the specs ask on more than one screen, and find in the
+   plan the one module that answers each. None, or two: it must be fixed
+   before the plan passes.
 4. **Alternatives are real.** Was the strongest one considered, on evidence
    with a date or a run? Look up one claim the plan rests on yourself. A
    library's behaviour nobody ran is a finding.

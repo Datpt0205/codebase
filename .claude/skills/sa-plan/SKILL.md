@@ -32,8 +32,14 @@ its package exists.
    are not replaceable (`CLAUDE.md`). Every new
    setting has a default the flow runs on, and the plan says how it reaches a
    tenant that already keeps its own version of those settings.
-7. **Name the test points**, as few and as high as possible.
-8. **State the security and performance consequences** of the choice, in
+7. **Give each business question one owner** (the first rule,
+   `00-one-answer-per-question.md`): list the questions the specs ask more than
+   once ("whom does it wait for", "is this the same request", "may this be
+   sent"), the module that answers each, and the facts it reads. Draw the state
+   as facts with their time, per line where lines differ, before any status
+   name. Split the context by topic in the same table.
+8. **Name the test points**, as few and as high as possible.
+9. **State the security and performance consequences** of the choice, in
    numbers where there are any.
 
 Done when every approved requirement has a place in the plan, every row of

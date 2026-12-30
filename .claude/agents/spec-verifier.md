@@ -29,6 +29,10 @@ Then look the other way:
 - **Unrequested.** Behaviour in the diff that no requirement asks for.
 - **Unreachable.** Built, and no role can get to it on a screen
   (`checking-reachability`).
+- **Answered twice.** Take each business question the diff touches and grep for
+  it in the page, the list, the mail, the job and the SQL. A second place that
+  decides it, or a `docs/questions.yaml` that does not say so, is a finding
+  that stops the pass.
 - **Unproven.** For each test named in `test-cases.md`, read it: does it
   assert the "Thì" of the requirement, or only that something returned?
 - **Messages.** Texts the spec quotes, its failure table included, compared
@@ -36,6 +40,6 @@ Then look the other way:
 
 Return the report in the shape of
 `docs/products/_template/reviews/_review.md.template`, in Vietnamese, with
-the table first and the four checks above as findings. `verdict: pass` only
+the table first and the five checks above as findings. `verdict: pass` only
 when every live requirement is **Có**: a spec built in part fails, and says
 which tickets are left.
