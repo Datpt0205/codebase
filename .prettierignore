@@ -15,6 +15,7 @@ configs/skills/sales_chat/generative-ui/SKILL.md
 vendor/
 # Upstream skills, vendored byte for byte (skills-lock.json holds their hash).
 .claude/skills/frontend-design/
+.claude/skills/karpathy-guidelines/
 .claude/skills/vercel-react-best-practices/
 
 # Local-only reference material (git-excluded via .git/info/exclude; CI never sees it)

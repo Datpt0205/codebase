@@ -30,6 +30,7 @@ VENDORED = (
     # Skills vendored by the skills CLI, pinned in skills-lock.json; pre-commit
     # leaves them alone too (.pre-commit-config.yaml).
     ".claude/skills/frontend-design/",
+    ".claude/skills/karpathy-guidelines/",
     ".claude/skills/vercel-react-best-practices/",
 )
 

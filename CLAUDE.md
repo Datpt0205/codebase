@@ -409,6 +409,22 @@ load" is enabled but not installed, and then `/ask-matt`, `/implement` and the
 plugin's `code-review` do not exist while the repository's own hooks and skills
 still run.
 
+### Working practices any tool can use
+
+Three open-source practices are in the repository itself, so a clone has them
+with nothing installed, in Claude Code or not (`AGENTS.md` is the way in for
+other tools; `docs/practices/cong-cu-cho-agent.md` tells people, in Vietnamese):
+
+- `karpathy-guidelines`, upstream's skill byte for byte (`skills-lock.json`):
+  follow it when writing, changing or reviewing code. This file and the rules
+  outrank it, so its "no abstractions" never removes a port or a layer.
+- `graphify`: `make graph`, a local map of the code. Where to look first,
+  never proof that nothing else calls something.
+- `deslop`: `make slop`, what a change adds to sloppy structure. Run it before
+  finishing a change to code; it is not a CI gate.
+
+Upstream's graphify skill and hooks stay out (the skill says why).
+
 ### context-mode (MCP)
 
 `.mcp.json` registers context-mode, pinned (`context-mode@1.0.169`, Node 22.5+),
