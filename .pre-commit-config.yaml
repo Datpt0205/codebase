@@ -22,9 +22,9 @@ repos:
       # their hash; markdown uses trailing spaces as line breaks), so the
       # fixers leave them alone. The repository's own skills are still fixed.
       - id: end-of-file-fixer
-        exclude: ^\.claude/skills/(frontend-design|vercel-react-best-practices)/
+        exclude: ^\.claude/skills/(frontend-design|karpathy-guidelines|vercel-react-best-practices)/
       - id: trailing-whitespace
-        exclude: ^\.claude/skills/(frontend-design|vercel-react-best-practices)/
+        exclude: ^\.claude/skills/(frontend-design|karpathy-guidelines|vercel-react-best-practices)/
       - id: check-yaml
         args: [--allow-multiple-documents]
         exclude: ^infra/helm/

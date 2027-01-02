@@ -75,5 +75,8 @@ blob-report/
 .claude/no-commit-gate
 .claude/no-stop-gate
 
+# The code graph (`make graph`): rebuilt by whoever needs it, never source.
+graphify-out/
+
 # Runtime state written by `make dev` (the worker heartbeat); never source.
 .dw/

@@ -1,0 +1,10 @@
+# What `make graph` leaves out: the graph is of code only. Documents, prompts and
+# datasets drown its answers, and a customer's are not its business.
+*.md
+*.html
+.claude/
+configs/
+contracts/
+evals/
+vendor/
+pnpm-lock.yaml

@@ -307,3 +307,11 @@ user, scope)` and `holding(tenant, ws, scopes)`, neither needing an
 - **`create_deep_agent`'s builtin file and shell tools.** `build_agent` uses
   `create_agent`, which installs none; `OfferedToolsOnlyMiddleware` guards a
   context that reaches for them anyway.
+
+## Working practices any tool can use (2027-01-02)
+
+Branch `feat/agent-practices`, entered by `AGENTS.md`: `karpathy-guidelines`
+(upstream's), `make graph` (graphify, about a minute) and `make slop`
+(deslop-please). `check_slop.py` proved on Linux: clean branch 0, one more copy
+1, through Docker the same. Not run: Docker on a real Windows machine. Not a CI
+gate; whether it becomes one is Đạt's call.

@@ -18,7 +18,7 @@ COMPOSE := docker compose --env-file .env -f infra/compose/docker-compose.yml
 
 .PHONY: help bootstrap infra-up infra-down dev docker-up docker-down \
         db-migrate migrate lint format typecheck \
-        test-unit coverage test-integration test-architecture test-contract test-hooks \
+        test-unit coverage test-integration test-architecture test-contract test-hooks graph slop \
         test-e2e test-web test-all eval-smoke test-eval-smoke \
         generate-contracts new-context release-manifest release-manifest-check ci \
         sdlc-new sdlc-status sdlc-check sdlc-srs seed-dev smoke-sign-in
@@ -107,6 +107,12 @@ test-architecture: ## Import-boundary + declared-dependency checks
 	uv run python scripts/verify_architecture.py
 	uv run python scripts/check_structure.py
 	uv run python scripts/verify_invariants.py
+
+graph: ## Code graph of this checkout in graphify-out/ (local, no model; skill graphify)
+	uvx --from graphifyy==0.9.140 graphify update .
+
+slop: ## Sloppy structure this branch adds (deslop-please; BASE=origin/main)
+	uv run python scripts/check_slop.py --base $(or $(BASE),origin/main)
 
 test-contract: ## API/event/tool contract tests
 	uv run pytest -m contract || test $$? -eq 5  # exit 5 = no tests collected yet
